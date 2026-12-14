@@ -4,6 +4,8 @@
 
 This is the server for **DeskNotes Community**, a free, multi-user note service run by the author on Cloudflare. It lives in two new repositories: this one for the server, private from version 1.0, and a public one for the desktop app (section 20). The author's own private setup stays as it is and is not migrated. This file is the only copy of the spec that is kept up to date.
 
+This spec says what the server does. How it is built (architecture, data model, deployment, tests, build plan) is in the [design](02-design.md).
+
 Choices marked **(proposed)** are open to change. All limits and default numbers are proposals.
 
 ---
@@ -53,26 +55,7 @@ The web page is the second client. It is how notes are read and edited on a phon
 
 ## 3. Architecture
 
-```
-Windows / Mac app ── Bearer token ──┐
-                                    ├─▶ Cloudflare Worker ──── D1 (SQLite): accounts, tokens, notes, backups
-iPhone / any browser ─ cookie ──────┘      │  /api/v1/…
-                                           │  /notes, /account, /admin
-                                           └─ daily: clean up
-```
-
-| Part | Choice |
-|---|---|
-| Runtime | Cloudflare Workers, TypeScript (strict) |
-| Routing and HTML | Hono **(proposed)**, with its escaping HTML templates |
-| Database | One D1 database for all accounts. Plain SQL, Wrangler migrations, no ORM |
-| Static files | Workers static assets (free and not counted as requests) |
-| Sign-in | Account key, then a session cookie, handled by the Worker |
-| Rate limit | Workers rate limiting binding, keyed by account; by IP address before signing in |
-| Jobs | A Cron Trigger: the daily clean-up |
-| Tests | Vitest with Cloudflare's Workers test pool |
-
-No Durable Objects, KV or queues.
+One Cloudflare Worker serves the API, the web pages and the admin pages. One D1 database holds every account. A Cron Trigger cleans up daily. Diagrams and choices: [design, sections 2 and 3](02-design.md#3-architecture).
 
 ## 4. Names
 
@@ -159,99 +142,11 @@ These are the limits of the free plan, and every account has them. No paid plan 
 
 ## 6. Data model
 
-`migrations/0001_init.sql`:
-
-```sql
-CREATE TABLE accounts (
-    id                TEXT    PRIMARY KEY,            -- random, not the email
-    email             TEXT    NOT NULL UNIQUE,        -- lowercase, set by an admin
-    key_hash          TEXT    UNIQUE,                 -- SHA-256 of the account key; NULL while invited
-    status            TEXT    NOT NULL DEFAULT 'invited'
-                      CHECK (status IN ('invited', 'active', 'suspended', 'deleting')),
-    suspended_at      TEXT,                           -- kept while 'deleting', so cancelling cannot lift it
-    delete_after      TEXT,                           -- set while 'deleting'
-    deleted_by        TEXT    CHECK (deleted_by IN ('user', 'admin')),  -- who asked, while 'deleting'
-    writes_today      INTEGER NOT NULL DEFAULT 0,     -- section 5.4
-    writes_day        TEXT,                           -- the UTC day that writes_today counts
-    session_version   INTEGER NOT NULL DEFAULT 1,     -- +1 signs out everywhere
-    terms_accepted_at TEXT,                           -- NULL while invited
-    created_at        TEXT    NOT NULL DEFAULT (datetime('now')),
-    last_seen_at      TEXT    NOT NULL DEFAULT (datetime('now'))   -- written at most hourly
-);
-
-CREATE TABLE tokens (
-    hash         TEXT PRIMARY KEY,                    -- SHA-256 of the token
-    id           TEXT NOT NULL UNIQUE,                -- used to revoke it
-    account_id   TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
-    name         TEXT NOT NULL,
-    app_version  TEXT,
-    system       TEXT,                                -- 'windows' or 'mac', from User-Agent
-    created_at   TEXT NOT NULL DEFAULT (datetime('now')),
-    last_used_at TEXT                                 -- written at most hourly
-);
-CREATE INDEX tokens_by_account ON tokens (account_id);
-
-CREATE TABLE invites (                                -- one-time links, section 5.1
-    code_hash  TEXT PRIMARY KEY,
-    account_id TEXT NOT NULL UNIQUE REFERENCES accounts(id) ON DELETE CASCADE,
-    expires_at TEXT NOT NULL,
-    created_at TEXT NOT NULL DEFAULT (datetime('now'))
-);
-
-CREATE TABLE presence (                               -- who was in use lately, section 9.2
-    account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
-    client     TEXT NOT NULL,                         -- the client's X-Client id
-    active_at  TEXT NOT NULL DEFAULT (datetime('now')),
-    PRIMARY KEY (account_id, client)
-);
-
-CREATE TABLE notes (
-    account_id TEXT    NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
-    uid        TEXT    NOT NULL,                      -- [a-z0-9-]{1,36}; chosen by the client
-    content    TEXT    NOT NULL DEFAULT '',           -- LF line endings
-    title      TEXT    NOT NULL DEFAULT '',           -- from content at each save (7.2): the list never reads content
-    version    INTEGER NOT NULL DEFAULT 1,            -- +1 on every change of the text
-    device     TEXT,                                  -- label of who saved: 'mac', 'windows', 'web'
-    color      TEXT,                                  -- NULL until one is picked
-    kind       TEXT    NOT NULL DEFAULT 'note' CHECK (kind IN ('note', 'focus')),
-    deleted_at TEXT,                                  -- NULL: not deleted
-    size       INTEGER GENERATED ALWAYS AS (length(CAST(content AS BLOB))) STORED,
-    created_at TEXT    NOT NULL DEFAULT (datetime('now')),
-    updated_at TEXT    NOT NULL DEFAULT (datetime('now')),         -- when the text was saved
-    PRIMARY KEY (account_id, uid)
-);
-
-CREATE TABLE backups (
-    id          INTEGER PRIMARY KEY AUTOINCREMENT,
-    account_id  TEXT    NOT NULL,
-    note_uid    TEXT    NOT NULL,
-    content     TEXT    NOT NULL,
-    version     INTEGER NOT NULL,                     -- the version that text had
-    device      TEXT,
-    size        INTEGER GENERATED ALWAYS AS (length(CAST(content AS BLOB))) STORED,
-    saved_at    TEXT    NOT NULL,                     -- when that text was saved
-    replaced_at TEXT    NOT NULL DEFAULT (datetime('now')),
-    FOREIGN KEY (account_id, note_uid) REFERENCES notes (account_id, uid) ON DELETE CASCADE
-);
-CREATE INDEX backups_by_note ON backups (account_id, note_uid, id);
-
-CREATE TABLE settings (name TEXT PRIMARY KEY, value TEXT NOT NULL);  -- section 11.3, and when the daily job last ran
-
-CREATE TABLE admin_log (
-    id         INTEGER PRIMARY KEY AUTOINCREMENT,
-    at         TEXT NOT NULL DEFAULT (datetime('now')),
-    admin      TEXT NOT NULL,
-    action     TEXT NOT NULL,
-    account_id TEXT
-);
-```
+The schema is in the [design, section 5](02-design.md#5-data-model). These rules are part of the behaviour:
 
 - Every accepted account has a note `main` that cannot be deleted and is always of kind `note`. The app relies on this.
-- **Every query on notes and backups is scoped by `account_id`.** The data functions take it as their first argument.
 - Times are UTC text, `YYYY-MM-DD HH:MM:SS`. The app reads this form.
 - A backup is never changed, only removed: by its owner, by pruning, or with its note.
-- Migrations are additive, so an older Worker keeps running on a newer database.
-- A new state cannot be added to the check on `status` without rebuilding the table, which is risky with the cascades. A later state, such as deactivated, gets its own column, as `suspended_at` has.
 
 ## 7. API
 
@@ -348,40 +243,7 @@ Blank text is never kept. A save that only adds text, with an up-to-date base, k
 
 ### 8.2 Two saves at the same moment
 
-Several Workers can run at once and D1 has no interactive transactions, so the server does not lock. It writes only if the note is still at the version it read:
-
-```
-save(account, uid, content, base_version, device, kind), at most 3 tries:
-    max_writes_day writes already made today: 429
-    cur = SELECT … FROM notes WHERE account_id = ? AND uid = ?
-    check the storage limit if the text grows
-    if no row:
-        blank text: 404 if base_version > 0, else {version: 0}
-        DB.batch([
-            INSERT INTO notes (…) SELECT … WHERE (SELECT COUNT(*) FROM notes
-                   WHERE account_id = ? AND deleted_at IS NULL) < max_notes
-                   AND (SELECT COUNT(*) FROM notes WHERE account_id = ?) < 3 * max_notes
-                   ON CONFLICT (account_id, uid) DO NOTHING,
-            count the write on the account
-        ])
-        stored: done.  At either count: 409.  Otherwise another request made it: try again
-    else:
-        same text: return the current version
-        keep = worth_keeping(cur, content, base_version != cur.version)
-        DB.batch([                                  -- one transaction
-            if keep: INSERT INTO backups (…) SELECT … FROM notes
-                     WHERE account_id = ? AND uid = ? AND version = ?,
-            UPDATE notes SET content = ?, title = ?, version = version + 1, device = ?,
-                   updated_at = datetime('now'), deleted_at = NULL
-                   WHERE account_id = ? AND uid = ? AND version = ?,
-            if keep: the pruning of section 8.4,
-            count the write on the account
-        ])
-        the UPDATE changed a row: done.  Otherwise try again
-3 tries used: 503
-```
-
-Restoring a deleted note uses one conditional `UPDATE` with the same count.
+Saves that arrive together never lose a replaced text that the rules above keep, and never take an account over its note limits. How: [design, section 6](02-design.md#6-saving).
 
 ### 8.3 Server errors
 
@@ -618,19 +480,11 @@ Lowering a limit never cuts a note's text or deletes a note that is not deleted:
 
 ## 12. Security and privacy
 
-| Concern | Measure |
-|---|---|
-| Account isolation | Account id comes only from the credential. Every query is scoped by it. Tested with two accounts on every route |
-| App tokens and account keys | 256 random bits, stored hashed, replaceable. Guessing is hopeless, so there is no lockout |
-| Invitations | A link works once, for 7 days. Whoever opens it first gets the account, so send it only to that person. `/invite` and `/signin` are rate limited by IP address, which is not stored |
-| Web session | Signed cookie (`SESSION_SECRET`) with account id and `session_version`; `HttpOnly`, `Secure`, `SameSite=Lax`; 30 days, renewed when used. The account's state is checked on every request |
-| Forged requests | State-changing requests with a cookie, and the forms on `/signin` and `/invite`, must carry the server's own `Origin` |
-| Abuse | Only invited people have accounts. Per-account rate, daily write and storage limits, account cap, suspend |
-| Headers | `Content-Security-Policy: default-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'`, `Strict-Transport-Security`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin`. Not `no-referrer`: under it a browser sends `Origin: null` with a form post, which the check above refuses |
-| Output | Text only goes into a `<textarea>` or through escaping. No inline scripts |
-| Logs | Never a token, account key, invite code, cookie or note text |
-| Secrets | `wrangler secret put`; locally in `.dev.vars` (ignored by git). None in the repository |
-| Stored personal data | Email address only. No name, no photo, no IP address |
+- Each account reaches only its own notes.
+- The server stores one piece of personal data, the email address. No name, no photo, no IP address.
+- Logs never hold a token, account key, invite code, cookie or note text.
+
+The measures behind these are in the [design, section 8](02-design.md#8-security).
 
 **Not protected**, and said plainly on the privacy page:
 
@@ -646,78 +500,17 @@ Lowering a limit never cuts a note's text or deletes a note that is not deleted:
 
 Version 1.0 keeps no other copy. If the database is deleted, or damage goes unnoticed for more than 7 days, the only other copies are what people saved with **Download my data**. The terms say so.
 
-Time Travel rewinds **every account** to the same minute, so use it only for damage to everyone's data.
+**Removed automatically, once a day:** accounts past their deletion date; notes deleted over `deleted_days` ago; backups past the age rule; accounts with no note text that have not been seen for 90 days; old `presence` rows (over a day); expired invitations.
 
-**Daily job** (SQL only): note the time it ran; remove accounts past `delete_after`; notes deleted over `deleted_days` ago; backups past the age rule; accounts with no note text that have not been seen for 90 days; `presence` rows older than a day; expired invitations.
-
-**Restore:** `wrangler d1 time-travel restore`, written into the README and tried once on a test database before release.
+Restoring the database: [design, section 11](02-design.md#11-operations).
 
 ## 14. Deployment on Cloudflare
 
-Needs a Cloudflare account, Node, and a domain (section 16).
-
-**Cloudflare**
-
-```bash
-npm install
-npx wrangler login
-npx wrangler d1 create desknotes                 # put the database_id in wrangler.jsonc
-npx wrangler d1 migrations apply desknotes --remote
-npx wrangler secret put SESSION_SECRET           # python -c "import secrets; print(secrets.token_urlsafe(32))"
-npx wrangler secret put ADMIN_EMAILS
-npx wrangler deploy
-npm run invite -- you@example.com                # your own account (5.1)
-```
-
-```jsonc
-{
-  "name": "desknotes",
-  "main": "src/index.ts",
-  "compatibility_date": "2026-12-01",
-  "routes": [{ "pattern": "<domain>", "custom_domain": true }],
-  "assets": { "directory": "./public" },
-  "d1_databases": [{ "binding": "DB", "database_name": "desknotes", "database_id": "<yours>" }],
-  "ratelimits": [{ "name": "LIMIT", "namespace_id": "1001", "simple": { "limit": 120, "period": 60 } }],
-  "triggers": { "crons": ["0 3 * * *"] }
-}
-```
-
-- Keep bot protection off for `/api/`: the app is not a browser.
-- **Updating:** `git pull`, apply migrations, `wrangler deploy`. Going back: `wrangler rollback`.
-- **Local development:** `npx wrangler dev --port 8099`, secrets in `.dev.vars`, `npm run invite -- --local you@example.com` for an account. The app accepts `http://127.0.0.1:8099`.
-- **CI:** GitHub Actions runs the type check and tests on each push. Deploying stays a manual command.
+See the [design, section 10](02-design.md#10-deployment).
 
 ## 15. Free plan budget
 
-On its timer a quiet computer asks 12 times an hour and a busy one 120 (section 9.2). A sleeping computer does not ask.
-
-| 30 users | Requests a day (limit 100 000) |
-|---|---|
-| 1 computer each, never asleep | about 29 000 |
-| 2 computers each, awake 8 hours | about 26 000 |
-| 2 computers each, never asleep | about 37 000 |
-| For comparison: 2 computers each, never asleep, always every 30 s | about 186 000 |
-
-Assumed for each user: another device in use for 2 hours a day, during which a computer asks every 30 s, and about 450 requests for saves, reading changed notes, starts, clicks and the web page. These are estimates, not measurements. By the same sums the free plan has room for **about 80 to 115 users**.
-
-If a day passes 70 000 requests, raise `poll_busy_seconds` to 60.
-
-Limits as read from Cloudflare's pages on 2026-12-12; check them again before release.
-
-| Limit | Free plan | Expected at 30 users |
-|---|---|---|
-| Worker requests | 100 000 a day | the table above |
-| CPU per request | 10 ms | **not measured** (step S0) |
-| D1 rows written | 100 000 a day | under 40 000 |
-| D1 rows read | 5 million a day | under 2 million |
-| D1 size | 500 MB a database | well under, at a few hundred KB a user |
-| Cron Triggers | 5 an account | 1 |
-
-- **At the limit**, requests fail until 00:00 UTC. Computers keep their text and send it later.
-- **Levers without a new app release:** raise `poll_busy_seconds`, then `poll_quiet_seconds`; lower `max_accounts`.
-- Watch the daily requests on Cloudflare's dashboard; the admin page does not show them in version 1.0.
-- **Move to Workers Paid** ($5 a month; 10 million requests a month, 10 GB database) when requests stay near the limit after those, CPU errors appear, or the database passes 350 MB.
-- The storage limits of 5.4 are upper bounds. If every account filled them, about 70 accounts would fill 500 MB; watch the size on the dashboard.
+The free plan is enough for 50 accounts, by estimate. Figures and what to do near a limit: [design, section 9](02-design.md#9-capacity-and-cost).
 
 ## 16. Running it alone, with little money
 
@@ -739,37 +532,11 @@ Limits as read from Cloudflare's pages on 2026-12-12; check them again before re
 
 ## 17. Tests
 
-| Area | Cases |
-|---|---|
-| Isolation | two accounts: same uid, other account's backup id, export, tokens; nothing crosses |
-| Accounts | invite and accept; a used, expired or replaced link; opening a link without **Accept**; the account cap; each state and its effect on tokens and pages; delete, cancel, removal; a suspended account that deletes and cancels stays suspended; an admin's delete cannot be cancelled; sign out everywhere |
-| Sign-in | wrong key; a key used as a token, and a token used as a key; a new key signs out other browsers; rate limit |
-| Save | create and repeated create; `ETag`/`304`; stale base makes one backup; identical text does nothing; blank unknown uid; the note and length limits, lowered limits, and revival; the title follows the text; `404` and `410`; line endings; 413, 415, 422 |
-| Limits | making and deleting notes over and over never removes a deleted note early and stops at 3 × `max_notes`; **Delete forever** makes room; the daily write limit and its reset at 00:00 UTC |
-| History and pruning | every rule of 8.1 and its opposite; count, size and age; a flood of saves keeps each day's protected backup; newest never removed |
-| Concurrency | parallel saves to one note keep every replaced text; parallel creates never exceed either note count |
-| Security | every route without a credential; no token or key shown a second time; `Origin` check; a `DELETE` with a token and no content type works; hostile text is escaped; admin routes for a non-admin |
-| Export | every note, deleted ones and backups included; works when suspended; refuses a token |
-| Polling | alone: 300; another client active: 30; its own activity never makes it busy; 10 minutes later: 300 again; header on `304`; no `X-Client`: 30; many made-up client ids stay within 20 rows |
-| Settings | bounds on the server; a change alters the list `ETag` |
-| Jobs | clean-up removes only what is due |
-| The app's contract | a script makes the desktop app's calls (paths, headers, `ETag` strings, `DELETE` with no body, the `409`, `413` and `429` replies) against a local server |
-| Scripts | list and Focus rules under Vitest |
-| By hand | every form in a real browser; offline then reconnect on the web page; iPhone Safari with Telex; ticking by tap; accepting an invitation on an iPhone |
+See the [design, section 12](02-design.md#12-testing).
 
-## 18. Build plan
+## 18. Version 1.0 and after
 
-Version 1.0 is the server and its web pages. The app's repository is started after it.
-
-| Step | Content | Done when |
-|---|---|---|
-| S0 | Spike on a free Worker: a 100 000-character save and read; the app's `ETag` round trip; the reply when a limit is hit; the rate limit binding; a form post under the headers of section 12; whether a rate limiting rule on the domain stops requests before the Worker | CPU stays within 10 ms or the design is changed; nothing surprises the app's status handling (it reads `429` as a wait) |
-| S1 | Schema, notes API, saving rules, limits, pruning, with test accounts | Save, limit, history, concurrency and isolation tests pass |
-| S2 | Invitations, account key, sessions, account page, tokens, export, delete; the contract script | Account, security and export tests pass, and the contract script |
-| S3 | Homepage, download, guide, note pages and scripts | Checked by hand on a desktop browser and an iPhone |
-| S4 | Admin pages | An admin can suspend an account, and a changed interval is in the next reply's `X-Poll-Seconds` |
-| S5 | Daily job, restore | A test database is restored with Time Travel |
-| S6 | Version 1.0: domain, privacy and terms | The server checklist of section 20.4; the repository is made private |
+Version 1.0 is the server and its web pages; the steps to it are in the [design, section 13](02-design.md#13-build-plan).
 
 **After 1.0: the app.** Its repository is made as in section 20.3, with the changes of section 19, and then the first few users are invited. Until it has run against the server, the contract script is the only proof that the two fit, so expect small server fixes then.
 
@@ -831,17 +598,9 @@ Unchanged: saving, offline copy, how the keychain is used, and window behaviour.
 | Repository | [tuangatech/desknotes-server](https://github.com/tuangatech/desknotes-server) | a new one, to be named |
 | Visibility | public until 1.0, then private | public |
 | Licence | none: all rights reserved | PolyForm Noncommercial 1.0.0 |
-| Holds | the Worker, web pages, tests, this spec | the Windows and Mac app, installers, the public issue tracker |
+| Holds | the Worker, web pages, tests, this spec and the design | the Windows and Mac app, installers, the public issue tracker |
 
-```
-desknotes-server/
-├── wrangler.jsonc · package.json · migrations/
-├── src/          index.ts, auth/, api/, web/, admin/, jobs/,
-│                 notes/ (saving and pruning rules, no Cloudflare imports)
-├── public/       styles, page scripts (list.js, focus.js), icons, manifest
-├── tests/
-└── docs/
-```
+The server's code layout is in the [design, section 3.2](02-design.md#32-code-layout).
 
 - **`list.js` and `focus.js`** belong to the server repository. The app holds unchanged copies, as it does with Andy's today: fix a rule in the server, then copy.
 - **The API contract** (sections 7, 9 and 19) is copied into the app repository's docs, as the server's is private. A change to the API is made here first.

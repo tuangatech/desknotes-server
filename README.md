@@ -28,7 +28,8 @@ Cloudflare Workers with TypeScript, Hono, D1 (SQLite) and Cron Triggers. Tests w
 
 ## Documents
 
-- [Server spec](docs/01-server-specs.md): accounts, data model, API, saving rules, security, build plan and open questions.
+- [Server spec](docs/01-server-specs.md): what the server does: accounts, limits, API, saving rules, pages and open questions.
+- [Design](docs/02-design.md): how it is built: architecture, data model, deployment, operations, tests and build plan.
 
 ## Build plan
 
