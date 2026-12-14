@@ -11,7 +11,9 @@
     "types": "wrangler types",
     "typecheck": "wrangler types && tsc --noEmit",
     "migrate:local": "wrangler d1 migrations apply desknotes --local",
-    "seed": "node scripts/seed.mjs"
+    "seed": "node scripts/seed.mjs",
+    "invite": "node scripts/invite.mjs",
+    "contract": "node scripts/contract.mjs"
   },
   "devDependencies": {
     "@cloudflare/vitest-plugin": "^1.11.3",

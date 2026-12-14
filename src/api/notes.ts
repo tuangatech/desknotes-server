@@ -7,7 +7,7 @@ import { noteCipher } from "../db/crypto";
 import { deleteNote, listNotes, readNote, setColor, type Store } from "../db/notes";
 import { saveNote, type SaveResult } from "../db/save";
 import { loadSettings } from "../db/settings";
-import { requireToken } from "../http/auth";
+import { requireCredential } from "../http/auth";
 import { clientId } from "../http/client";
 import type { AppEnv } from "../http/env";
 import { json, methodNotAllowed } from "../http/json";
@@ -85,7 +85,7 @@ const uidOf = (c: Context<AppEnv>) => c.req.param("uid")!;
 
 export const notes = new Hono<AppEnv>();
 
-notes.get("/", requireToken, trackPresence, async (c) => {
+notes.get("/", requireCredential, trackPresence, async (c) => {
   const account = c.get("account");
   const settings = await loadSettings(c.env.DB);
   const list = await listNotes(account, store(c.env));
@@ -97,7 +97,7 @@ notes.get("/", requireToken, trackPresence, async (c) => {
 
 notes.all("/", methodNotAllowed("GET, HEAD"));
 
-notes.get("/:uid", requireToken, trackPresence, requireUid, async (c) => {
+notes.get("/:uid", requireCredential, trackPresence, requireUid, async (c) => {
   const settings = await loadSettings(c.env.DB);
   const { note, presence } = await readNote(c.get("account"), store(c.env), uidOf(c));
   if (!note) return noSuchNote();
@@ -111,7 +111,7 @@ notes.get("/:uid", requireToken, trackPresence, requireUid, async (c) => {
   return readReply(JSON.stringify({ content: await note.content(), version, updated_at, device, kind }), tag, seconds);
 });
 
-notes.put("/:uid", requireToken, trackPresence, requireJson, requireUid, async (c) => {
+notes.put("/:uid", requireCredential, trackPresence, requireJson, requireUid, async (c) => {
   const save = parseSave(uidOf(c), parseObject(await c.req.text()));
   if ("invalid" in save) return invalid(save.invalid);
   const result = await saveNote(c.get("account"), store(c.env), save, await loadSettings(c.env.DB));
@@ -120,7 +120,7 @@ notes.put("/:uid", requireToken, trackPresence, requireJson, requireUid, async (
   return json({ version, updated_at, conflict, backup_id });
 });
 
-notes.patch("/:uid", requireToken, trackPresence, requireJson, requireUid, async (c) => {
+notes.patch("/:uid", requireCredential, trackPresence, requireJson, requireUid, async (c) => {
   const color = parseColor(parseObject(await c.req.text()));
   if (color === null) return invalid("color");
   const { max_writes_day } = await loadSettings(c.env.DB);
@@ -131,7 +131,7 @@ notes.patch("/:uid", requireToken, trackPresence, requireJson, requireUid, async
   return json({ color });
 });
 
-notes.delete("/:uid", requireToken, trackPresence, requireUid, async (c) => {
+notes.delete("/:uid", requireCredential, trackPresence, requireUid, async (c) => {
   if (uidOf(c) === "main") return json({ error: "the main note cannot be deleted" }, 403);
   const { max_writes_day } = await loadSettings(c.env.DB);
   const result = await deleteNote(c.get("account"), store(c.env), uidOf(c), max_writes_day);

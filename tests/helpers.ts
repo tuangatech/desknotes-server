@@ -1,13 +1,20 @@
 // tests/helpers.ts
-// Test accounts, and requests to the app.
+// Test accounts and invitations, and requests to the app.
 
 import { env } from "cloudflare:workers";
+import { emailFrom, invitationSql } from "../scripts/invite-sql";
 import { app } from "../src/app";
 import { accountIdFromCredential, type AccountId } from "../src/auth/account-id";
-import { hashSecret } from "../src/auth/token";
+import { sessionCookie } from "../src/auth/session";
+import { hashSecret, newAccountKey, newToken } from "../src/auth/token";
 import { noteCipher } from "../src/db/crypto";
 import { forgetSettings } from "../src/db/settings";
-import type { SettingName } from "../src/settings";
+import { SETTINGS, type SettingName } from "../src/settings";
+
+export { newAccountKey, newToken };
+
+/** Where the app under test is, and so the Origin its own forms send. */
+export const ORIGIN = "https://example.com";
 
 /** Lets everything through: most tests are not about the rate limit. */
 export const openLimit: RateLimit = { limit: async () => ({ success: true }) };
@@ -16,6 +23,8 @@ export interface Send {
   token?: string | undefined;
   /** Sent as JSON. */
   json?: unknown;
+  /** Sent as a submitted form. */
+  form?: Record<string, string>;
   body?: BodyInit;
   headers?: Record<string, string>;
   env?: Partial<Env>;
@@ -31,15 +40,64 @@ export function send(method: string, path: string, options: Send = {}): Promise<
     body = JSON.stringify(options.json);
     if (!headers.has("Content-Type")) headers.set("Content-Type", "application/json");
   }
+  if (options.form) {
+    body = new URLSearchParams(options.form).toString();
+    headers.set("Content-Type", "application/x-www-form-urlencoded");
+  }
   const init: RequestInit<RequestInitCfProperties> = { method, headers };
   if (body !== undefined) init.body = body;
   if (options.cf) init.cf = options.cf as RequestInitCfProperties;
-  const request = new Request(`https://example.com${path}`, init);
+  const request = new Request(`${ORIGIN}${path}`, init);
   return Promise.resolve(app.fetch(request, { ...env, LIMIT: openLimit, ...options.env }));
 }
 
-export function newToken(): string {
-  return `dn_${crypto.getRandomValues(new Uint8Array(32)).toBase64({ alphabet: "base64url", omitPadding: true })}`;
+/** The name=value of a reply's Set-Cookie, as a browser would send it back. "" when it sets none. */
+export const cookieOf = (reply: Response): string => reply.headers.get("Set-Cookie")?.split(";")[0] ?? "";
+
+/** A request from a browser with this cookie, on the server's own pages. */
+export function browse(cookie: string, method: string, path: string, options: Send = {}): Promise<Response> {
+  return send(method, path, { ...options, headers: { Cookie: cookie, Origin: ORIGIN, ...options.headers } });
+}
+
+/** The cookie of a new session of an account, as signing in would set it. */
+export async function signInAs(id: string, signedInAt?: number): Promise<string> {
+  const version = await env.DB.prepare("SELECT session_version FROM accounts WHERE id = ?1")
+    .bind(id)
+    .first<number>("session_version");
+  return (await sessionCookie(env.SESSION_SECRET, id, version!, signedInAt)).split(";")[0]!;
+}
+
+/** One column or more of an account's row. */
+export function accountRow(id: string) {
+  return env.DB.prepare("SELECT * FROM accounts WHERE id = ?1").bind(id).first<Record<string, string | number | null>>();
+}
+
+/** Puts an account in a state, as an admin or the user would. */
+export async function setState(id: string, status: string, more: { deletedBy?: "user" | "admin" } = {}): Promise<void> {
+  await env.DB.prepare(
+    `UPDATE accounts SET status = ?2, deleted_by = ?3,
+            delete_after = IIF(?2 = 'deleting', datetime('now', '+14 days'), NULL),
+            suspended_at = IIF(?2 = 'suspended', datetime('now'), suspended_at)
+      WHERE id = ?1`,
+  )
+    .bind(id, status, more.deletedBy ?? null)
+    .run();
+}
+
+/** An invitation made as `npm run invite` makes it. `accountId` is null when none was stored. */
+export async function invite(address = `${crypto.randomUUID()}@example.com`) {
+  const code = newToken().slice(3);
+  const statements = invitationSql({
+    accountId: crypto.randomUUID(),
+    email: emailFrom(address)!,
+    codeHash: await hashSecret(code),
+    maxAccounts: SETTINGS.max_accounts.default,
+  });
+  const results = await env.DB.batch<{ status: string }>(statements.map((sql) => env.DB.prepare(sql)));
+  const account = await env.DB.prepare("SELECT id FROM accounts WHERE email = ?1")
+    .bind(emailFrom(address))
+    .first<string>("id");
+  return { code, email: emailFrom(address)!, accountId: account, status: results.at(-1)!.results[0]?.status ?? null };
 }
 
 export interface Saved {
@@ -86,12 +144,17 @@ export async function newAccount() {
   ]);
 
   const call = (method: string, path: string, options: Send = {}) => send(method, path, { token, ...options });
+  const cookie = await signInAs(id);
   const note = (uid: string) => `/api/v1/notes/${uid}`;
 
   return {
     id,
+    email: `${id}@example.com`,
     token,
     call,
+    /** The web session made with the account. A new key or signing out ends it. */
+    cookie,
+    web: (method: string, path: string, options: Send = {}) => browse(cookie, method, path, options),
     list: (options?: Send) => call("GET", "/api/v1/notes", options),
     read: (uid: string, options?: Send) => call("GET", note(uid), options),
     put: (uid: string, content: string, baseVersion = 0, more: Record<string, unknown> = {}, options: Send = {}) =>

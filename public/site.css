@@ -1,0 +1,58 @@
+/* Enough to read the pages on a phone and a desktop. The look of the site comes with its pages. */
+
+:root {
+  color-scheme: light dark;
+}
+
+body {
+  font: 1rem/1.5 system-ui, sans-serif;
+  margin: 0;
+  padding: 1rem;
+  overflow-wrap: anywhere;
+}
+
+main {
+  max-width: 36rem;
+  margin: 0 auto;
+}
+
+label,
+input,
+button {
+  font: inherit;
+}
+
+label {
+  display: block;
+  margin-bottom: 0.5rem;
+}
+
+input {
+  box-sizing: border-box;
+  max-width: 100%;
+}
+
+form,
+details {
+  margin: 0.5rem 0;
+}
+
+summary {
+  cursor: pointer;
+}
+
+li {
+  margin-bottom: 0.5rem;
+}
+
+.secret code {
+  display: block;
+  padding: 0.75rem;
+  border: 1px solid;
+  user-select: all;
+}
+
+.error {
+  border-left: 0.25rem solid #c33;
+  padding-left: 0.75rem;
+}

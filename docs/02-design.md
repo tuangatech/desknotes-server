@@ -1,6 +1,6 @@
 # DeskNotes Server: Design
 
-**Status:** draft; the notes API (step S1) is built, nothing is deployed · **Owner:** Tuan · **Last updated:** 2026-12-14
+**Status:** draft; the notes API and accounts (steps S1 and S2) are built, nothing is deployed · **Owner:** Tuan · **Last updated:** 2026-12-14
 
 The [spec](01-server-specs.md) says what the server does. This document says how it is built; the order of work is in the [implementation plan](03-implementation-plan.md). Where the two disagree about behaviour, the spec wins. Choices marked **(proposed)** are open to change.
 
@@ -100,14 +100,15 @@ desknotes-server/
 │   ├── index.ts      fetch and scheduled handlers
 │   ├── settings.ts   every setting's default and allowed range
 │   ├── http/         middleware: limits, auth, Origin, headers, errors
-│   ├── auth/         tokens, keys, sessions, invitations
+│   ├── auth/         tokens, keys, invitation codes, session cookie
 │   ├── api/          /api/v1
-│   ├── web/          public, note and account pages
+│   ├── web/          public, note and account pages, export
 │   ├── admin/
 │   ├── jobs/         daily clean-up
 │   ├── notes/        saving and pruning rules: no Cloudflare or Hono imports
 │   └── db/           all SQL, and the encryption of note text
-├── public/           styles, list.js, focus.js, icons, manifest, _headers
+├── public/           styles, page scripts, list.js, focus.js, icons, manifest, _headers
+├── scripts/          invite, seed, contract
 ├── tests/
 └── docs/
 ```
@@ -115,7 +116,7 @@ desknotes-server/
 Three rules keep it testable and safe:
 
 1. `notes/` is pure: text in, decision out. The clock is a parameter.
-2. SQL lives only in `db/`. Every function on notes or backups takes the account id as its first argument.
+2. SQL lives only in `db/`. Every function on notes or backups takes the account id as its first argument. The scripts that write to a database with `wrangler` are the exception.
 3. The account id comes from the credential, never from the path or body.
 
 ## 4. Request handling
@@ -125,10 +126,10 @@ Three rules keep it testable and safe:
 | Order | Step | Refuses with |
 |---|---|---|
 | 1 | Body size (1 MB) | `413` |
-| 2 | Credential: check the format first, so junk costs no database read | `401` |
+| 2 | Credential: a token or the session cookie. Check the format (and a cookie's signature) first, so junk costs no database read. A request with an `Authorization` header is judged by it alone | `401`; a web page sends the browser to `/signin` |
 | 3 | Rate limit, by account id, or by IP address before signing in | `429` |
 | 4 | Account state | `401` on the API; a suspended account keeps export and delete on the web |
-| 5 | `Origin` on cookie writes and on the sign-in and invite forms; content type on `PUT` and `PATCH` | `403`, `415` |
+| 5 | `Origin` on cookie writes and on every form; content type on `PUT` and `PATCH` | `403`, `415` |
 | 6 | Handler | |
 | 7 | Security headers, and `Cache-Control: no-store` on anything personal | |
 
@@ -141,7 +142,7 @@ The list and note reads make one `batch` call to D1 after authentication: the da
 | | How it works |
 |---|---|
 | Token and account key | 32 random bytes; only the SHA-256 is stored and looked up. A slow password hash is not needed for a random 256-bit secret |
-| Session cookie | `__Host-session` = account id, `session_version`, expiry, and an HMAC-SHA-256 with `SESSION_SECRET`. `HttpOnly`, `Secure`, `SameSite=Lax`, 30 days, renewed once it is a day old |
+| Session cookie | `__Host-session` = account id, `session_version`, time of sign-in, expiry, and an HMAC-SHA-256 with `SESSION_SECRET` (at least 32 characters, or every cookie request is a `503`). `HttpOnly`, `Secure`, `SameSite=Lax`, 30 days, renewed once it is a day old. Renewing, and **New account key**, keep the time of sign-in (8.6) |
 | Sign out everywhere | `session_version + 1` |
 
 No session table: a cookie is valid if its signature holds, it has not expired, and its version matches the account row, which is read on every request anyway.
@@ -153,19 +154,21 @@ A link must work once, even if two requests arrive together. The three statement
 ```sql
 UPDATE accounts
    SET status = CASE WHEN status = 'invited' THEN 'active' ELSE status END,
+       key_replaced_at = CASE WHEN key_hash IS NULL THEN key_replaced_at ELSE datetime('now') END,
        key_hash = ?2,
        session_version = session_version + 1,
        terms_accepted_at = COALESCE(terms_accepted_at, datetime('now'))
- WHERE id = (SELECT account_id FROM invites WHERE code_hash = ?1 AND expires_at > datetime('now'));
+ WHERE id = (SELECT account_id FROM invites WHERE code_hash = ?1 AND expires_at > datetime('now'))
+RETURNING id, session_version;
 
 INSERT INTO notes (account_id, uid)
 SELECT account_id, 'main' FROM invites WHERE code_hash = ?1 AND expires_at > datetime('now')
 ON CONFLICT (account_id, uid) DO NOTHING;
 
-DELETE FROM invites WHERE code_hash = ?1 AND expires_at > datetime('now') RETURNING account_id;
+DELETE FROM invites WHERE code_hash = ?1 AND expires_at > datetime('now');
 ```
 
-No row returned means the link was used, replaced or expired, and nothing changed. The same path serves **New link** for a lost key.
+No row returned by the first means the link was used, replaced or expired, and nothing changed. The same path serves **New link** for a lost key.
 
 ### 4.4 Where users are
 
@@ -191,9 +194,25 @@ In step S0 all three were filled in for a home connection. It is where the netwo
 | `SESSION_SECRET`, `NOTE_KEY_1`, `ADMIN_EMAILS` | Worker secrets; `.dev.vars` locally | `wrangler secret put` |
 | Names of the secrets the code uses | `wrangler.jsonc` (`secrets.required`, in each environment) | A deploy |
 
-`secrets.required` gives the secrets their types without `.dev.vars`, which CI does not have. Only the names listed there are read from `.dev.vars`, so a new secret is added to it with the code that first uses it. So far that is `NOTE_KEY_1`.
+`secrets.required` gives the secrets their types without `.dev.vars`, which CI does not have. Only the names listed there are read from `.dev.vars`, so a new secret is added to it with the code that first uses it. So far those are `SESSION_SECRET` and `NOTE_KEY_1`; `ADMIN_EMAILS` comes with the admin pages (step S4).
 
 Not a YAML file: it would be built into the Worker at deploy, so changing it would still need a deploy, and it would need a parser.
+
+### 4.6 Account pages and export
+
+Choices the spec leaves open, the simplest safe one each.
+
+| Topic | Built |
+|---|---|
+| Asking before something destructive | Revoke, **New account key** and **Sign out everywhere** show their warning in a `<details>` that must be opened before the button. No script and no dialog. **Delete account** asks for the word, in any case |
+| Token names | 1 to 32 characters, any script; line breaks and runs of spaces become one space |
+| After signing in | `/account`, until `/notes` exists (step S3) |
+| Terms and Privacy Policy | The invitation page names them without links: the pages do not exist yet |
+| Suspended account | Signs in and out, downloads its data, deletes itself |
+| Deleting account | Sees the date, cancels (not after an admin's delete) and signs out. No export. The removal itself is the daily job (step S5) |
+| `GET /account/export` | The account (with its location), its computers without token hashes or ids, and every note without its text or title, with its number of backups |
+| Backups in the export | 5 at a time, oldest first: `?after=<last id>`, and `next` is `null` at the end |
+| Wrong `Origin` with a cookie | `403` |
 
 ## 5. Data model
 
@@ -289,6 +308,8 @@ CREATE TABLE admin_log (
     account_id TEXT
 );
 ```
+
+`migrations/0002_key_replaced_at.sql` adds `accounts.key_replaced_at TEXT`: when a one-time link last replaced the account key (8.6).
 
 - Every main query is served by a key or an index: token by hash, account by key hash, notes by `(account_id, uid)`, backups by `(account_id, note_uid)`.
 - `content` and `title` hold encrypted text, so SQL can copy them but not read them. That is why `chars` is stored. `size` counts what is stored, about a third more than the text.
@@ -440,9 +461,9 @@ D1 encrypts data at rest and in transit ([Cloudflare's page](https://developers.
 | Flooding | Rate limit binding (120 a minute per account, by IP address before signing in), size, write and storage limits, account cap |
 | A bad dependency | As few as possible, lockfile committed, Dependabot and `npm audit` |
 
-**Headers.** `Content-Security-Policy: default-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'`, `Strict-Transport-Security`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin`. Not `no-referrer`: under it a browser sends `Origin: null` with a form post, which the `Origin` check refuses. Static files do not pass through the Worker, so their headers are set in `public/_headers`.
+**Headers.** On every reply of the Worker: `Content-Security-Policy: default-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'`, `Strict-Transport-Security`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin`. Not `no-referrer`: under it a browser sends `Origin: null` with a form post, which the `Origin` check refuses. Static files do not pass through the Worker, so their headers are set in `public/_headers`; a test holds the two the same.
 
-**Secrets.** `SESSION_SECRET`, `NOTE_KEY_1` and `ADMIN_EMAILS`, set with `wrangler secret put`; locally in `.dev.vars`, ignored by git. None in the repository.
+**Secrets.** `SESSION_SECRET`, `NOTE_KEY_1` and, from step S4, `ADMIN_EMAILS`, set with `wrangler secret put`; locally in `.dev.vars`, ignored by git. None in the repository.
 
 **Logs.** Cloudflare's automatic invocation logs are **turned off**: they record the full address and the request headers, the caller's IP address among them. The Worker writes its own line instead: route pattern, status, time, account id and location (country, region, city, section 4.4). Never a token, account key, invite code, cookie, IP address or note text. Cloudflare keeps logs at most 7 days, so the numbers about where users are come from the database.
 
@@ -482,7 +503,7 @@ It is `TEXT` and not `BLOB` because D1 gives a `BLOB` back as a JavaScript array
 ### 8.6 What the owner can see
 
 - **Notes are not end-to-end encrypted.** They are encrypted in the database, but whoever controls the Cloudflare account can still read them with code that uses the key. The privacy page says so.
-- **An admin can take over an account** by issuing **New link** and opening it. It is not silent: the user is signed out everywhere on the web and their key stops working, and the admin log records it. **(proposed)** The account page also shows when the key was last replaced by a link.
+- **An admin can take over an account** by issuing **New link** and opening it. It is not silent: the user is signed out everywhere on the web and their key stops working, and the admin log records it (from step S4). The account page also shows when the key was last replaced by a link.
 - **(proposed)** Admin pages ask for a sign-in less than 12 hours old, so a long-lived session on an old device is not an admin session.
 
 ### 8.7 If something goes wrong
@@ -601,8 +622,6 @@ Nothing else is needed. Docker and a separate database are not.
 
 ### 10.2 First run
 
-Installing, migrating, seeding, running and testing work now. `npm run invite` comes with step S2; until then `npm run seed` makes a test account and prints its token.
-
 ```powershell
 git clone https://github.com/tuangatech/desknotes-server.git
 cd desknotes-server
@@ -613,23 +632,24 @@ Create `.dev.vars` in the project folder, with your own values. Git ignores it.
 
 ```
 NOTE_KEY_1=<32 random bytes in base64url>
+SESSION_SECRET=<32 random bytes in base64url>
 ```
 
-Step S2 adds `SESSION_SECRET` and `ADMIN_EMAILS`. Until then the server does not read them (section 4.5).
+Step S4 adds `ADMIN_EMAILS`. Until then the server does not read it (section 4.5).
 
 ```powershell
 node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"
 ```
 
-prints a suitable value. Then make the database, make a test account and start:
+prints a suitable value; use a different one for each. Then make the database, make an invitation and start:
 
 ```powershell
 npm run migrate:local
-npm run seed -- test@example.com
+npm run invite -- --local you@example.com
 npm run dev
 ```
 
-`seed` prints a token: send it as `Authorization: Bearer <token>` to `http://127.0.0.1:8099`. From step S2, `npm run invite -- --local admin@example.com` prints an invitation link instead: open it, accept it, and you are signed in.
+`invite` prints a link: open it, accept it, and you are signed in. Make a token on the account page and send it as `Authorization: Bearer <token>` to `http://127.0.0.1:8099`. `npm run seed -- test@example.com` is a shortcut that makes a test account with a token, without the browser.
 
 ### 10.3 Day to day
 
@@ -638,6 +658,8 @@ npm run dev
 | Start the server, restarting on every change | `npm run dev` |
 | Run the tests | `npm test` |
 | Check types | `npm run typecheck` |
+| Invite, or send a new link to, an address | `npm run invite -- --local you@example.com` |
+| Make the desktop app's calls against the running server | `npm run contract` |
 | Apply a new migration | `npm run migrate:local` |
 | Make a test account, or another token for one | `npm run seed -- test@example.com` |
 | Look into the database | `npx wrangler d1 execute desknotes --local --command "SELECT email, status FROM accounts"` |
@@ -654,11 +676,12 @@ The scripts **(proposed)**:
   "typecheck": "wrangler types && tsc --noEmit",
   "migrate:local": "wrangler d1 migrations apply desknotes --local",
   "seed": "node scripts/seed.mjs",
-  "invite": "node scripts/invite.mjs"
+  "invite": "node scripts/invite.mjs",
+  "contract": "node scripts/contract.mjs"
 }
 ```
 
-`invite` comes with step S2. `seed` only ever writes to the local database. `wrangler types` writes `worker-configuration.d.ts`, the types of the bindings and the runtime, from `wrangler.jsonc`.
+`seed` and `contract` without a token only ever write to the local database. `wrangler types` writes `worker-configuration.d.ts`, the types of the bindings and the runtime, from `wrangler.jsonc`.
 
 `--infer-origin-from-routes=false` matters. By default, local development shows the Worker the address of the first configured route instead of `127.0.0.1:8099`, and the `Origin` check of section 8 would then refuse every form.
 
@@ -672,9 +695,9 @@ Ignored by git: `node_modules/`, `.wrangler/`, `.dev.vars`, `wrangler.local.json
 | The rate limit binding: it counts per Cloudflare location, and its documentation does not say what happens locally | Deployed |
 | Location: a request from your own computer has no real one | Staging |
 | A phone: `127.0.0.1` on a phone is the phone itself | The staging address, which has HTTPS |
-| Secure cookies: browsers differ on plain `http`. If yours does not keep `__Host-session` on `127.0.0.1`, start with `--local-protocol https` | Try in step S2 |
+| Secure cookies: browsers differ on plain `http`. Chromium keeps `__Host-session` on `http://127.0.0.1` (tried in step S2); others are not tried. If yours does not, start with `--local-protocol https` | |
 
-Until the app exists, the contract script of section 13 stands in for it.
+Until the app exists, the contract script of section 13 (`npm run contract`) stands in for it.
 
 ## 11. Deployment
 
@@ -761,14 +784,14 @@ npx wrangler d1 create desknotes-staging --location=enam
 npx wrangler d1 migrations apply desknotes --remote -c wrangler.local.jsonc
 npx wrangler secret put SESSION_SECRET -c wrangler.local.jsonc
 npx wrangler secret put NOTE_KEY_1 -c wrangler.local.jsonc
-npx wrangler secret put ADMIN_EMAILS -c wrangler.local.jsonc
+npx wrangler secret put ADMIN_EMAILS -c wrangler.local.jsonc   # from step S4
 npx wrangler deploy -c wrangler.local.jsonc
-npm run invite -- you@example.com
+npm run invite -- --url https://<domain> you@example.com
 ```
 
 Save the note key in your password manager before you set it: Cloudflare will not show it again.
 
-For staging, add `--env staging` to the first five, with `desknotes-staging` as the database name. Each environment gets its own `SESSION_SECRET` and `NOTE_KEY_1`.
+For staging, add `--env staging` from the migrations on, with `desknotes-staging` as the database name and the staging address. Each environment gets its own `SESSION_SECRET` and `NOTE_KEY_1`.
 
 `wrangler.jsonc` as it will be at version 1.0 (the cron trigger is added with the daily job, in step S5):
 
@@ -800,13 +823,13 @@ For staging, add `--env staging` to the first five, with `desknotes-staging` as 
 
 Before there is a domain, leave `routes` out and set `workers_dev` to `true`.
 
-- `npm run invite` writes an invitation with `wrangler` and prints the link. For an address that already has an account it issues a **New link**, which is how an admin who lost their own key gets back in **(proposed)**. `--local` does the same for the local database.
+- `npm run invite` writes an invitation with `wrangler` and prints the link. For an address that already has an account it issues a **New link**, which is how an admin who lost their own key gets back in. `--local` does the same for the local database; without it the script uses `wrangler.local.jsonc`, and `--url` gives the address to print.
 - Keep bot protection off for `/api/`: the app is not a browser.
 
 ### 11.4 Releasing a change
 
 1. CI is green on the commit.
-2. Apply migrations and deploy to staging (`--env staging`); run the contract script against it.
+2. Apply migrations and deploy to staging (`--env staging`); run the contract script against it (`npm run contract -- --url <staging address> --token <token of a throw-away account>`).
 3. Note the current database bookmark: `wrangler d1 time-travel info desknotes`.
 4. Apply migrations to production, then `wrangler deploy` (both with `-c wrangler.local.jsonc`). Migrations are additive, so the old Worker runs on the new schema in between.
 5. To go back: `wrangler rollback`. This restores the code, not the database.
@@ -865,7 +888,7 @@ Domain rules are tested as plain functions. Everything with SQL or HTTP runs in 
 | Polling | alone: 300; another client active: 30; its own activity never makes it busy; 10 minutes later: 300 again; header on `304`; no `X-Client`: 30; many made-up client ids stay within 20 rows |
 | Settings | bounds on the server; a change alters the list `ETag` |
 | Jobs | clean-up removes only what is due |
-| The app's contract | a script makes the desktop app's calls (paths, headers, `ETag` strings, `DELETE` with no body, the `409`, `413` and `429` replies) against a local server or staging |
+| The app's contract | a script makes the desktop app's calls (paths, headers, `ETag` strings, `DELETE` with no body, the `409`, `413` and `429` replies) against a local server or staging. The daily write limit is checked on a local server only: it needs the database |
 | Scripts | list and Focus rules under Vitest |
 | By hand | every form in a real browser; offline then reconnect on the web page; iPhone Safari with Telex; ticking by tap; accepting an invitation on an iPhone |
 

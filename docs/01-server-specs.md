@@ -1,6 +1,6 @@
 # DeskNotes Server: Spec
 
-**Status:** draft; the notes API is built, nothing is deployed · **Owner:** Tuan · **Last updated:** 2026-12-14
+**Status:** draft; the notes API and accounts are built, nothing is deployed · **Owner:** Tuan · **Last updated:** 2026-12-14
 
 This is the server for **DeskNotes Community**, a free, multi-user note service run by the author on Cloudflare. It has two repositories: this one for the server, private from version 1.0, and a public one for the desktop app (section 18).
 
@@ -98,7 +98,7 @@ There is no self sign-up. An admin makes each account.
 - The code is after the `#`, which browsers do not send, so it stays out of request logs. The page's script puts it in the form that **Accept** sends.
 - **Lost key:** the person asks for a **New link**. Using it replaces the key and signs out every browser. Computer tokens keep working until revoked, and the account's state does not change.
 - No more than `max_accounts` accounts, invited ones included.
-- The first account: `npm run invite -- you@example.com` writes the invitation to the database with `wrangler` and prints the link.
+- The first account: `npm run invite -- --url https://<domain> you@example.com` writes the invitation to the database with `wrangler` and prints the link.
 
 The email address is for the admin to know who is who. It is stored in lowercase, one account each, and only an admin can set it.
 

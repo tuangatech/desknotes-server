@@ -4,7 +4,8 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import { app } from "../src/app";
-import { newAccount, type Listed, type Read } from "./helpers";
+import { accountRow, browse, cookieOf, invite, newAccount, newAccountKey, send, setState, type Listed, type Read } from "./helpers";
+import { hashSecret } from "../src/auth/token";
 
 type User = Awaited<ReturnType<typeof newAccount>>;
 
@@ -12,17 +13,23 @@ const SECRET = "only for alice";
 
 /** Everything stored for an account that another could change. */
 async function snapshot(user: User) {
-  const tables = ["notes", "backups", "presence"];
+  const tables = ["notes", "backups", "presence", "tokens", "invites"];
   const rows = await Promise.all(
     tables.map(async (table) =>
       (await env.DB.prepare(`SELECT * FROM ${table} WHERE account_id = ?1`).bind(user.id).all()).results,
     ),
   );
-  const account = await env.DB.prepare("SELECT writes_today FROM accounts WHERE id = ?1").bind(user.id).first();
+  // Not when and where it was last seen: that is written by the account's own requests.
+  const account = await env.DB.prepare(
+    `SELECT writes_today, key_hash, status, session_version, suspended_at, delete_after, deleted_by
+       FROM accounts WHERE id = ?1`,
+  )
+    .bind(user.id)
+    .first();
   return { rows, account };
 }
 
-/** Alice, with a live note "shared", a deleted one "gone", backups and a colour; and Bob. */
+/** Alice, with a live note "shared", a deleted one "gone", backups, a colour and a pending link; and Bob. */
 async function twoAccounts() {
   const alice = await newAccount();
   const bob = await newAccount();
@@ -32,6 +39,8 @@ async function twoAccounts() {
   await alice.save("gone", SECRET);
   await alice.remove("gone");
   await alice.list({ headers: { "X-Client": "alice-laptop", "X-Active": "1" } });
+  await invite(alice.email);
+  await env.DB.prepare("UPDATE tokens SET name = 'alice-computer' WHERE account_id = ?1").bind(alice.id).run();
   return { alice, bob };
 }
 
@@ -76,6 +85,102 @@ const CASES: Record<string, (alice: User, bob: User) => Promise<void>> = {
   async "DELETE /api/v1/notes/:uid"(_, bob) {
     for (const uid of ["shared", "gone"]) expect((await bob.remove(uid)).status).toBe(200);
     expect(await bob.count()).toBe(1);
+  },
+
+  async "GET /invite"(alice, bob) {
+    const page = await (await bob.web("GET", "/invite")).text();
+    expect(page).not.toContain(alice.email);
+  },
+
+  async "POST /invite"(alice, bob) {
+    for (const code of [alice.id, alice.token.slice(3), "x".repeat(43)]) {
+      const reply = await bob.web("POST", "/invite", { form: { code, account: alice.id } });
+      expect(reply.status).toBe(400);
+      expect(reply.headers.get("Set-Cookie")).toBeNull();
+    }
+  },
+
+  async "GET /signin"(_, bob) {
+    const reply = await bob.web("GET", "/signin");
+    expect(reply.headers.get("Location")).toBe("/account");
+  },
+
+  async "POST /signin"(alice, bob) {
+    const key = newAccountKey();
+    await env.DB.prepare("UPDATE accounts SET key_hash = ?2 WHERE id = ?1").bind(bob.id, await hashSecret(key)).run();
+    const reply = await send("POST", "/signin", { form: { key, account: alice.id }, headers: { Origin: "https://example.com" } });
+    const page = await (await browse(cookieOf(reply), "GET", "/account")).text();
+    expect(page).toContain(bob.email);
+    expect(page).not.toContain(alice.email);
+  },
+
+  async "POST /logout"(alice, bob) {
+    expect((await bob.web("POST", "/logout")).status).toBe(303);
+    expect((await alice.web("GET", "/account")).status).toBe(200);
+  },
+
+  async "GET /account"(alice, bob) {
+    const page = await (await bob.web("GET", `/account?account=${alice.id}`)).text();
+    expect(page).toContain(bob.email);
+    expect(page).not.toContain(alice.email);
+    expect(page).not.toContain("alice-computer");
+    expect(page).toContain("Notes: 1 of 7");
+  },
+
+  async "POST /account/tokens"(alice, bob) {
+    const reply = await bob.web("POST", "/account/tokens", { form: { name: "laptop", account_id: alice.id } });
+    expect(reply.status).toBe(200);
+  },
+
+  async "POST /account/tokens/:id/revoke"(alice, bob) {
+    const id = await env.DB.prepare("SELECT id FROM tokens WHERE account_id = ?1").bind(alice.id).first<string>("id");
+    expect((await bob.web("POST", `/account/tokens/${id}/revoke`)).status).toBe(404);
+    expect((await alice.list()).status).toBe(200);
+  },
+
+  async "POST /account/key"(alice, bob) {
+    expect((await bob.web("POST", "/account/key", { form: { account: alice.id } })).status).toBe(200);
+    expect((await alice.web("GET", "/account")).status).toBe(200);
+  },
+
+  async "POST /account/signout"(alice, bob) {
+    expect((await bob.web("POST", "/account/signout", { form: { account: alice.id } })).status).toBe(303);
+    expect((await alice.web("GET", "/account")).status).toBe(200);
+  },
+
+  async "POST /account/delete"(alice, bob) {
+    await bob.web("POST", "/account/delete", { form: { confirm: "delete", account: alice.id } });
+    expect((await accountRow(bob.id))!["status"]).toBe("deleting");
+  },
+
+  async "POST /account/delete/cancel"(alice, bob) {
+    await setState(bob.id, "deleting", { deletedBy: "user" });
+    expect((await bob.web("POST", "/account/delete/cancel", { form: { account: alice.id } })).status).toBe(303);
+    expect((await accountRow(bob.id))!["status"]).toBe("active");
+  },
+
+  async "GET /account/export"(alice, bob) {
+    const reply = await bob.web("GET", `/account/export?account=${alice.id}`);
+    const body = await reply.text();
+    expect(reply.status).toBe(200);
+    expect(body).toContain(bob.id);
+    for (const hers of [alice.id, alice.email, "shared", "gone", "alice-laptop"]) expect(body).not.toContain(hers);
+    // Her token does not open it, also not beside his cookie.
+    const withToken = await bob.web("GET", "/account/export", { token: alice.token });
+    expect(withToken.status).toBe(401);
+  },
+
+  async "GET /account/export/notes/:uid"(_, bob) {
+    for (const uid of ["shared", "gone"]) {
+      expect((await bob.web("GET", `/account/export/notes/${uid}`)).status).toBe(404);
+    }
+  },
+
+  async "GET /account/export/notes/:uid/backups"(_, bob) {
+    for (const uid of ["shared", "gone"]) {
+      const reply = await bob.web("GET", `/account/export/notes/${uid}/backups?after=0`);
+      expect(reply.status).toBe(404);
+    }
   },
 };
 
@@ -123,5 +228,22 @@ describe("isolation", () => {
     }
     expect(await snapshot(alice)).toEqual(before);
     expect((await bob.notes()).map((note) => note.uid).sort()).toEqual(["main", "x"]);
+  });
+
+  it("takes hostile strings in the web forms as plain text", async () => {
+    const { alice, bob } = await twoAccounts();
+    const before = await snapshot(alice);
+    for (const value of [`' OR 1=1 --`, alice.id, `"; DELETE FROM tokens; --`, `dnk_' OR '1'='1`]) {
+      const encoded = encodeURIComponent(value);
+      expect((await bob.web("POST", "/signin", { form: { key: value } })).status).toBe(401);
+      expect((await bob.web("POST", "/invite", { form: { code: value } })).status).toBe(400);
+      expect([404, 422]).toContain((await bob.web("GET", `/account/export/notes/${encoded}`)).status);
+      expect((await bob.web("GET", `/account/export/notes/main/backups?after=${encoded}`)).status).toBe(422);
+      expect((await bob.web("POST", `/account/tokens/${encoded}/revoke`)).status).toBe(404);
+      expect((await bob.web("POST", "/account/delete", { form: { confirm: value } })).status).toBe(422);
+      // A name is stored as it is, unless it is too long.
+      expect([200, 422]).toContain((await bob.web("POST", "/account/tokens", { form: { name: value } })).status);
+    }
+    expect(await snapshot(alice)).toEqual(before);
   });
 });

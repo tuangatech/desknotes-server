@@ -2,7 +2,7 @@
 
 A free, invite-only note service that keeps a few small plain-text notes in step between a Windows or Mac app and a web page, including on a phone. It is built to run on Cloudflare's free plan.
 
-**Status:** the notes API (build step S1) works on a local server: reading, saving with backups, colour, delete, the limits and encrypted storage. Accounts by invitation, the web pages and the admin pages are not built, and nothing is deployed.
+**Status:** the notes API and accounts (build steps S1 and S2) work on a local server: invitations, signing in, the account page with computer tokens and data download, and reading and saving notes with backups, limits and encrypted storage. The note pages, the rest of the website and the admin pages are not built, and nothing is deployed.
 
 ## What it will do
 
@@ -27,9 +27,10 @@ Make a file `.dev.vars` in the project folder. Git ignores it.
 
 ```
 NOTE_KEY_1=<32 random bytes in base64url>
+SESSION_SECRET=<32 random bytes in base64url>
 ```
 
-This prints a suitable value:
+This prints a suitable value; use a different one for each:
 
 ```powershell
 node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"
@@ -40,17 +41,19 @@ Then:
 ```powershell
 npm install
 npm run migrate:local
-npm run seed -- test@example.com
+npm run invite -- --local you@example.com
 npm run dev
 ```
 
-`seed` makes a test account and prints its token. The server is at `http://127.0.0.1:8099`; try `/health`, or:
+`invite` prints a link. Open it, press **Accept**, save the account key, and make a token on the account page. The server is at `http://127.0.0.1:8099`; try `/health`, or:
 
 ```powershell
 curl.exe -H "Authorization: Bearer <token>" http://127.0.0.1:8099/api/v1/notes
 ```
 
-`npm test` runs the tests and `npm run typecheck` checks the types.
+`npm run invite` again for the same address gives a new link, for a lost key. `npm run seed -- test@example.com` is a shortcut that makes a test account and prints its token without the browser.
+
+`npm test` runs the tests and `npm run typecheck` checks the types. With the server running, `npm run contract` makes the desktop app's calls against it, with a throw-away account.
 
 ## Repositories
 

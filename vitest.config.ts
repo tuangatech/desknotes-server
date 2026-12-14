@@ -5,15 +5,18 @@ import { defineConfig } from "vitest/config";
 
 export default defineConfig(async () => {
   const migrations = await readD1Migrations("./migrations");
-  // A note key of the tests' own, new on every run: they never depend on .dev.vars. Wrangler looks
+  // Secrets of the tests' own, new on every run: they never depend on .dev.vars. Wrangler looks
   // for the required secrets in the environment when there is no such file, as in CI.
-  const noteKey = randomBytes(32).toString("base64url");
-  process.env["NOTE_KEY_1"] = noteKey;
+  const secrets = {
+    NOTE_KEY_1: randomBytes(32).toString("base64url"),
+    SESSION_SECRET: randomBytes(32).toString("base64url"),
+  };
+  Object.assign(process.env, secrets);
   return {
     plugins: [
       cloudflareTest({
         wrangler: { configPath: "./wrangler.jsonc" },
-        miniflare: { bindings: { TEST_MIGRATIONS: migrations, NOTE_KEY_1: noteKey } },
+        miniflare: { bindings: { TEST_MIGRATIONS: migrations, ...secrets } },
       }),
     ],
     // The Worker logs a line for every request; show them for failed tests only.
