@@ -2,7 +2,7 @@
 
 **Status:** draft, project skeleton only · **Owner:** Tuan · **Last updated:** 2026-12-14
 
-This is the server for **DeskNotes Community**, a free, multi-user note service run by the author on Cloudflare. It lives in two new repositories: this one for the server, private from version 1.0, and a public one for the desktop app (section 20). The author's own private setup stays as it is and is not migrated. This file is the only copy of the spec that is kept up to date.
+This is the server for **DeskNotes Community**, a free, multi-user note service run by the author on Cloudflare. It has two repositories: this one for the server, private from version 1.0, and a public one for the desktop app (section 18).
 
 This spec says what the server does. How it is built (architecture, data model, deployment, tests, build plan) is in the [design](02-design.md).
 
@@ -16,7 +16,7 @@ DeskNotes Community keeps small notes on your screen. People are invited, instal
 
 | Part | What it does |
 |---|---|
-| Desktop app | A copy of the author's DeskNotes app, changed for this service (sections 2 and 19). Its own repository |
+| Desktop app | Small note windows on Windows and Mac (section 2). Its own repository |
 | Server | Accounts, each account's notes, sync, backups |
 | Web pages | Sign in, the notes, the account page |
 | Admin dashboard | Usage numbers and account management, for whoever runs the server |
@@ -24,55 +24,68 @@ DeskNotes Community keeps small notes on your screen. People are invited, instal
 | Topic | Choice |
 |---|---|
 | Users | Invited people. Each account sees only its own notes; no sharing |
-| Sign-in | Invite-only: an account key for the web page, a token for each computer. The server holds no passwords and sends no email. Google sign-in is version 2.0 (section 21) |
+| Sign-in | Invite-only: an account key for the web page, a token for each computer. The server holds no passwords and sends no email. Google sign-in is version 2.0 (section 19) |
 | Connecting the app | Paste a token from the account page |
-| Notes | Up to **5** per account that are not deleted (admin setting). The first non-blank line is the title |
+| Notes | Up to **7** per account that are not deleted (admin setting). The first non-blank line is the title |
 | Kinds | `note`, or `focus` (a very short task list). Set when the note is made, never changed |
 | Colour | One name per note, shared by all of the user's computers |
 | Format | Plain text, any Unicode, at most **20 000** characters a note (admin setting). Never rendered as HTML or markdown |
 | Concurrent edits | **Last save wins.** The text it replaces is kept as a backup |
-| Sync | Clients ask at start and on a click (section 9.1), and on a timer the server sets (section 9.2). No live connection |
+| Sync | Clients ask at start and on a click (section 8.1), and on a timer the server sets (section 8.2). No live connection |
 | Admin | Sees numbers and account details, never the text of a note |
-| Cost | Free to users. The server starts on Cloudflare's free plan (section 15) |
+| Cost | Free to users. The server starts on Cloudflare's free plan (section 14) |
 | Who runs it | The author only. Running your own server is not offered |
-| Source | Server: private. App: public, PolyForm Noncommercial 1.0.0 (section 20) |
+| Source | Server: private. App: public, PolyForm Noncommercial 1.0.0 (section 18) |
 
-**Not building:** passwords, email, teams or sharing, payments, markdown, real-time push, search, diffs, server-side merge, end-to-end encryption. Google sign-in and self sign-up wait for version 2.0. Dashboard charts, deactivating an account and the weekly export wait until after version 1.0 (section 18).
+**Not building:** passwords, email, teams or sharing, payments, markdown, real-time push, search, diffs, server-side merge, end-to-end encryption. Google sign-in and self sign-up wait for version 2.0. Dashboard charts, deactivating an account and the weekly export wait until after version 1.0 (section 17).
 
 ## 2. The app
 
-DeskNotes Community starts as a copy of DeskNotes, the author's Tauri 2 desktop app for Windows and Mac, which is already built. This is what that app does today. It is connected by pasting a token; section 19 lists the changes for this service.
+The desktop app is for Windows and Mac, built with Tauri 2, in its own repository (section 18). It is connected by pasting a token. The web page is the second client: it is how notes are read and edited on a phone, and the only place where backups are restored.
+
+### 2.1 What it does
 
 - One small window per note, optionally always on top, with a tray icon.
 - The first line of a note is shown as its heading.
 - A Focus window shows each line as a task card with a countdown clock. Clocks and limit settings stay on each computer.
 - **All notes** lists the notes, opens and deletes them, and holds Settings (server address and token).
-- The app keeps a local copy of every note, so it works offline and sends the text later.
+- It keeps a local copy of every note, so it works offline and sends the text later.
 - The token is kept in the Windows Credential Manager or the macOS Keychain. All requests are made from Rust.
-- Each computer asks for the list of notes every 30 s for as long as the app runs, also with every window hidden, and when a window becomes active. It fetches only notes whose version changed; a note window that becomes active also asks for its own note. Note windows have no timer of their own.
+- While it runs, also with every window hidden, it asks for the list of notes on a timer the server sets and when a window becomes active (sections 8.1 and 8.2). It fetches only notes whose version changed. Note windows have no timer of their own.
 
-The web page is the second client. It is how notes are read and edited on a phone, and the only place where backups are restored.
+### 2.2 With the server
+
+- It calls `/api/v1/notes` (section 6), sending `User-Agent`, `X-Client` (an id it made once) and `X-Active` (section 8.2), and reads `account`, `client` and `X-Poll-Seconds`.
+- It takes `max_notes` and `max_note_chars` from the server (section 8.3).
+- It names the reason when a save is refused: note limit, **Account storage full**, **Too many deleted notes** (delete some forever on the web page) or **Daily limit reached**. After the daily limit it stops saving only, and keeps reading.
+- It links to the web page (`/notes`, `/backups/{id}`), to `/account` for **Get a token**, and to its own releases page.
+- The service's address is filled in. The field stays, for a local server.
+- It shows the server's notice and offers an update (section 8.3).
+
+### 2.3 Switching accounts
+
+Nothing typed under one account may be sent with another's credential.
+
+1. The app keeps the `account` id with the address and token, **and in every local note file**. A switch that stops halfway is then caught when a copy is next loaded.
+2. When connecting, it compares that id with the new token's reply. The same account: carry on.
+3. Another account or address: it first sends what is unsent **with the old token**, sets aside the local copies, the cached list, the clocks and the settings of each note, and only then starts using the new one.
+4. If the old token is refused, nothing is sent: the copies are set aside and the app says how many had unsent text. It is never sent with the new token.
+
+### 2.4 Identity
+
+| | |
+|---|---|
+| Product name (installer, tray, window titles) | DeskNotes Community |
+| Identifier, which also names the data folder | `com.tuangatech.desknotes-community` **(proposed)** |
+| Keychain service and user | `desk-notes-community`, `connection` **(proposed)** |
 
 ## 3. Architecture
 
 One Cloudflare Worker serves the API, the web pages and the admin pages. One D1 database holds every account. A Cron Trigger cleans up daily. Diagrams and choices: [design, sections 2 and 3](02-design.md#3-architecture).
 
-## 4. Names
+## 4. Accounts
 
-"Sticky" is dropped: it was a working name and collides with Microsoft Sticky Notes.
-
-| In the copied code | New |
-|---|---|
-| `/api/sticky/notes`, `/api/sticky/notes/{uid}` | `/api/v1/notes`, `/api/v1/notes/{uid}` |
-| `/api/sticky` (the one-note call) | Dropped. The app does not use it |
-| `/sticky`, `/sticky/notes/{uid}` | `/notes`, `/notes/{uid}` |
-| `/sticky/backups/{id}` | `/backups/{id}` |
-| `STICKY_API_TOKEN` (one secret for the server) | A token for each computer, made on the account page |
-| `sticky-list.js`, `sticky-focus.js`, `sticky-drafts.js` | `list.js`, `focus.js`, `drafts.js` |
-
-## 5. Accounts
-
-### 5.1 Invitation
+### 4.1 Invitation
 
 There is no self sign-up. An admin makes each account.
 
@@ -89,7 +102,7 @@ There is no self sign-up. An admin makes each account.
 
 The email address is for the admin to know who is who. It is stored in lowercase, one account each, and only an admin can set it.
 
-### 5.2 Account key and tokens
+### 4.2 Account key and tokens
 
 | | Account key | Computer token |
 |---|---|---|
@@ -104,7 +117,7 @@ The email address is for the admin to know who is who. It is stored in lowercase
 - At most 10 tokens per account. The account page lists each token's name, app version and last use, and revokes it.
 - A token cannot reach the account page, backups, export or the admin dashboard, so a lost computer is cut off by revoking its token alone.
 
-### 5.3 States
+### 4.3 States
 
 | State | How | Tokens | Web | Data |
 |---|---|---|---|---|
@@ -115,20 +128,20 @@ The email address is for the admin to know who is who. It is stored in lowercase
 
 A refused token answers `401`, so the app stops asking and keeps any unsent text.
 
-Cancelling a delete returns the account to what it was: one that was suspended stays suspended, and only an admin's **Reactivate** lifts that. So the suspension and who asked for the delete are stored apart from the state (section 6).
+Cancelling a delete returns the account to what it was: one that was suspended stays suspended, and only an admin's **Reactivate** lifts that. So the suspension and who asked for the delete are stored apart from the state (section 5).
 
 Removal takes the account's notes, backups and tokens. It leaves D1's restore history 7 days later, so **every copy is gone within 3 weeks** of the request. The privacy policy says this.
 
-### 5.4 Limits per account
+### 4.4 Limits per account
 
 | Limit | Default | Admin setting | When reached |
 |---|---|---|---|
-| Notes not deleted, Focus included | **5** | `max_notes` | `409 {"error": "note limit reached"}` |
+| Notes not deleted, Focus included | **7** | `max_notes` | `409 {"error": "note limit reached"}` |
 | One note | **20 000** characters | `max_note_chars` | `413 {"error": "note too long"}` |
-| Backups of one note | **20** | `max_backups` | the oldest are removed (section 8.4) |
+| Backups of one note | **20** | `max_backups` | the oldest are removed (section 7.4) |
 | Deleted notes | kept **7 days**, never removed early to make room | `deleted_days` | removed for good after that |
 | Notes in all, deleted ones included | 3 × `max_notes` | no | `409 {"error": "too many deleted notes"}` |
-| Saves, colour changes and deletes | **500** a day (UTC) | `max_writes_day` | `429 {"error": "daily limit reached"}` with `Retry-After: 3600` |
+| Saves, colour changes and deletes | **1 000** a day (UTC) | `max_writes_day` | `429 {"error": "daily limit reached"}` with `Retry-After: 3600` |
 | Text of all notes, deleted ones included | 2 MB | `note_storage_mb` | `413 {"error": "account storage full"}` for a save that would grow it |
 | Backups of one account | 5 MB | `backup_storage_mb` | the oldest are removed |
 | Tokens | 10 | no | the account page says so |
@@ -136,11 +149,11 @@ Removal takes the account's notes, backups and tokens. It leaves D1's restore hi
 
 Deleted notes are not removed early because a stolen token, or a faulty client, could make and delete throwaway notes until the real ones were gone, backups included. **Delete forever**, on the web page, makes room.
 
-The daily limit keeps one account from using up the day's database writes for everyone. It does not protect the daily request quota, as a refused request still counts (section 12).
+The daily limit keeps one account from using up the day's database writes for everyone. It does not protect the daily request quota, as a refused request still counts (section 11).
 
 These are the limits of the free plan, and every account has them. No paid plan is defined yet. The defaults are comfortable for notes and low on purpose: raising a limit later is easy, lowering one is not.
 
-## 6. Data model
+## 5. Data model
 
 The schema is in the [design, section 5](02-design.md#5-data-model). These rules are part of the behaviour:
 
@@ -149,9 +162,9 @@ The schema is in the [design, section 5](02-design.md#5-data-model). These rules
 - A backup is never changed, only removed: by its owner, by pruning, or with its note.
 - Note text and titles are encrypted before they are stored ([design, section 8.5](02-design.md#85-encryption-of-note-text)). Re-encrypting with a new key is the one thing that rewrites a backup, and its text stays the same.
 
-## 7. API
+## 6. API
 
-### 7.1 Rules for every call
+### 6.1 Rules for every call
 
 - Credential: `Authorization: Bearer <token>`, or the web session cookie. It decides the account; no request names one.
 - Missing, wrong, revoked, or an account that is not active: `401 {"error": "unauthorized"}`. The API never redirects.
@@ -159,10 +172,10 @@ The schema is in the [design, section 5](02-design.md#5-data-model). These rules
 - `PUT` and `PATCH` need `Content-Type: application/json`, otherwise `415`. `DELETE` sends no body and needs no content type. With a session cookie, all three also need the server's own `Origin`. A body over 1 MB is `413` before parsing.
 - `uid` is `[a-z0-9-]{1,36}`, lowercase only (the app uses it in file names). Anything else is `422`.
 - Unknown path under `/api/`: `404 {"error": "not found"}`. Unknown method on a known path: `405`.
-- Every client sends `X-Client`, a random id of 1 to 36 `[a-z0-9-]` it made once, and `X-Active: 1` as section 9.2 says. A missing or malformed one is ignored, never refused.
+- Every client sends `X-Client`, a random id of 1 to 36 `[a-z0-9-]` it made once, and `X-Active: 1` as section 8.2 says. A missing or malformed one is ignored, never refused.
 - The list and single-note reads answer with `X-Poll-Seconds`, on `200` and `304` alike.
 
-### 7.2 Calls
+### 6.2 Calls
 
 | Call | Send | Success |
 |---|---|---|
@@ -177,7 +190,7 @@ The schema is in the [design, section 5](02-design.md#5-data-model). These rules
 | Field | Meaning |
 |---|---|
 | `account` | The account's id. The app uses it to notice that a token belongs to another account |
-| `client` | Settings for the app (section 9.3) |
+| `client` | Settings for the app (section 8.3) |
 | `title` | First non-blank line, whitespace collapsed, cut to 60 characters (`…` as the last), or `""`. Worked out when the text is saved |
 | `color`, `kind` | On every entry; `color` is a string or `null` |
 
@@ -185,7 +198,7 @@ The `ETag` is a hash of the whole reply. Clients treat it as an opaque string. A
 
 The app sends `User-Agent: DeskNotesCommunity/<version> (<system>)`; the server notes the version and system on the token.
 
-### 7.3 Reading
+### 6.3 Reading
 
 | Case | Answer |
 |---|---|
@@ -194,7 +207,7 @@ The app sends `User-Agent: DeskNotesCommunity/<version> (<system>)`; the server 
 
 The exact words `no such note` matter: the app treats that `404` as "gone" and any other `404` as "try again later".
 
-### 7.4 Saving (`PUT`)
+### 6.4 Saving (`PUT`)
 
 | Field | Rule |
 |---|---|
@@ -219,15 +232,15 @@ The exact words `no such note` matter: the app treats that `404` as "gone" and a
 
 A save never fails because of another device.
 
-### 7.5 Colour (`PATCH`) and delete
+### 6.5 Colour (`PATCH`) and delete
 
 `color` is 1 to 20 lowercase letters `a-z`; anything else, `null` included, is `422`. The server keeps no palette. A colour change is **not an edit**: `version`, `updated_at`, `device`, list order and backups stay. Deleted note: `410`. Unknown uid: `404`, and nothing is created.
 
 Delete is a soft delete. Repeating it, or naming an unknown uid, also answers `200`, so a lost reply can be retried. `main`: `403`. **Delete forever** exists on the web page only.
 
-## 8. Saving rules
+## 7. Saving rules
 
-### 8.1 When the replaced text is kept
+### 7.1 When the replaced text is kept
 
 Blank text is never kept. A save that only adds text, with an up-to-date base, keeps nothing. Otherwise the replaced text becomes a backup when **any** of these is true:
 
@@ -242,15 +255,15 @@ Blank text is never kept. A save that only adds text, with an up-to-date base, k
 
 **Count characters by code point**, not by JavaScript's `length`, for every character limit and rule. Storage limits count the bytes stored, which for encrypted text is about a third more than the text.
 
-### 8.2 Two saves at the same moment
+### 7.2 Two saves at the same moment
 
 Saves that arrive together never lose a replaced text that the rules above keep, and never take an account over its note limits. How: [design, section 6](02-design.md#6-saving).
 
-### 8.3 Server errors
+### 7.3 Server errors
 
 A database error, including a used-up daily quota, must answer `5xx`, never `4xx`. The app keeps the text and retries on `5xx`, but stops retrying that text on most `4xx`.
 
-### 8.4 Pruning backups
+### 7.4 Pruning backups
 
 Without pruning, one account could fill the database that everyone shares.
 
@@ -268,16 +281,16 @@ Without pruning, one account could fill the database that everyone shares.
 
 The web page says that old backups are removed automatically.
 
-## 9. What clients rely on
+## 8. What clients rely on
 
-The desktop app does this already; the web page must too.
+The desktop app and the web page both do this.
 
 | Event | Action |
 |---|---|
 | Every keystroke | Write the text to a local draft. No network |
 | 1 s pause, or 10 s of continuous typing | Save |
 | Window loses focus, hides or closes | Save at once |
-| The app starts, a window becomes active, or time passes | Ask with `If-None-Match` (sections 9.1 and 9.2) |
+| The app starts, a window becomes active, or time passes | Ask with `If-None-Match` (sections 8.1 and 8.2) |
 
 - One save in flight at a time; nothing is sent when the text is unchanged.
 - Text arriving from the server never replaces unsent typing. Line endings are compared as LF.
@@ -289,7 +302,7 @@ The desktop app does this already; the web page must too.
 - A note missing from the list is closed only after asking for it (`410`, or `404 no such note`) and only with nothing unsent.
 - **Local copies and drafts belong to one account.** Nothing typed under one account is ever sent with another's credential.
 
-### 9.1 When the app fetches
+### 8.1 When the app fetches
 
 | When | What is asked for |
 |---|---|
@@ -309,7 +322,7 @@ The desktop app does this already; the web page must too.
 
 The web page asks when it is shown or given the focus, then on the same timer; hidden, it asks nothing.
 
-### 9.2 How often the timer runs
+### 8.2 How often the timer runs
 
 A change can only come from another device, and only while someone is using it. So the server, not the app, decides the interval, and says it in `X-Poll-Seconds`:
 
@@ -327,7 +340,7 @@ A change can only come from another device, and only while someone is using it. 
 - The web list page, reloading itself because another device changed something, does not send `X-Active`.
 - One computer used alone therefore asks every 5 minutes, and at once on a start or a click.
 - The first change from a device that was quiet can take up to 5 minutes to show on another, unless you click a window there.
-- The app holds any value between 15 and 3600 seconds, and uses **30** when the header is missing or wrong, so a server without this feature behaves as before.
+- The app holds any value between 15 and 3600 seconds, and uses **30** when the header is missing or wrong.
 
 On this server:
 
@@ -337,25 +350,25 @@ On this server:
 - An account has at most 20 `presence` rows. A new id beyond that takes the oldest row if that row is over 10 minutes old, and is not stored otherwise, so made-up ids cannot use up the database writes.
 - A request without `X-Client` is answered `30`. A write without one counts as another device.
 
-### 9.3 Settings the server sends
+### 8.3 Settings the server sends
 
 An admin changes these on `/admin/settings`. They travel in the list reply, under `client`, so no extra request is made; a change reaches each app the next time it reads the list.
 
 | Field | Default | The app |
 |---|---|---|
-| `max_notes` | 5 | stops offering **+** at this many |
+| `max_notes` | 7 | stops offering **+** at this many |
 | `max_note_chars` | 20 000 | says "Too long to save" over this; it never cuts text |
 | `latest_app` | none | offers the update, with a link to the app's own releases page |
 | `min_app` | none | says that an update is needed; it keeps working |
 | `notice` | empty | shows it as plain text (at most 200 characters) in **All notes** |
 
-A server that sends no limits gets the app's own, 20 notes and 100 000 characters. The server sends no addresses, markup or code.
+Until it has read them, the app uses these defaults. The server sends no addresses, markup or code.
 
-## 10. Web pages
+## 9. Web pages
 
 Server-rendered pages with a little script, usable at 320 px wide and on a desktop. Own stylesheet, no CDN. Light and dark follow the system.
 
-### 10.1 Public
+### 9.1 Public
 
 | Page | Shows |
 |---|---|
@@ -363,7 +376,7 @@ Server-rendered pages with a little script, usable at 320 px wide and on a deskt
 | `/download` | Windows and Mac installers (latest release of the app's repository), what the unsigned-app warnings look like and how to get past them |
 | `/guide` | How to start, using notes, using the phone, questions and fixes |
 | `/privacy`, `/terms` | Plain-language pages |
-| `/invite` | Accept an invitation (section 5.1) |
+| `/invite` | Accept an invitation (section 4.1) |
 | `/signin`, `POST /logout` | Paste the account key; sign out |
 
 **Homepage**, from the top:
@@ -376,7 +389,7 @@ Server-rendered pages with a little script, usable at 320 px wide and on a deskt
 
 **Guide** topics: connect a computer with a token; a lost account key; add the web page to an iPhone home screen; lists and checkboxes; Focus; get back replaced text; "my note did not update" and "token refused"; download or delete your data.
 
-### 10.2 Signed in
+### 9.2 Signed in
 
 After the first sign-in, `/notes` shows a **Get started** panel with the three steps until the first computer has connected.
 
@@ -399,7 +412,7 @@ Actions that destroy something ask for confirmation. Deleting the account asks t
 
 **Note page**
 
-- While visible it follows sections 9.1 and 9.2.
+- While visible it follows sections 8.1 and 8.2.
 - One large textarea. It says "Too long to save" over `max_note_chars` and never cuts text. Status: "Saved · just now", "Unsaved changes", "Not saved, retrying…", "Signed out".
 - Drafts in `localStorage` under `{account}:{uid}`, pushed when the page returns, when it goes online, and by the list page (which marks them **Unsaved**). A draft is removed once saved; signing out sends and then removes them.
 - On `pagehide` or a hidden tab, one `fetch(…, {keepalive: true})` (only for bodies under 60 KB).
@@ -417,7 +430,7 @@ Actions that destroy something ask for confirmation. Deleting the account asks t
 
 Times are shown in the viewer's own time zone. Not on the web page in version 1: making a Focus, clocks, colours.
 
-## 11. Admin pages
+## 10. Admin pages
 
 Under `/admin`, for signed-in accounts whose email is in `ADMIN_EMAILS`. Everyone else gets `404`. **No admin page shows the text or title of a note.**
 
@@ -428,7 +441,7 @@ Under `/admin`, for signed-in accounts whose email is in `ADMIN_EMAILS`. Everyon
 | `/admin/settings` | What can be changed without a release |
 | `/admin/log` | What admins did, and when |
 
-### 11.1 Dashboard
+### 10.1 Dashboard
 
 **Health**, first on the page. Each line is fine, **warning** or **problem**, with what to do:
 
@@ -444,32 +457,32 @@ Under `/admin`, for signed-in accounts whose email is in `ADMIN_EMAILS`. Everyon
 
 Requests, errors and CPU time are not shown here in version 1.0: the page links to Cloudflare's dashboard, which has them. Look there weekly at first.
 
-### 11.2 Accounts
+### 10.2 Accounts
 
-- **Invite:** an email address gives a one-time link (section 5.1), shown once, to copy.
+- **Invite:** an email address gives a one-time link (section 4.1), shown once, to copy.
 - **List:** email, location, created, last seen, state, notes, storage, computers. Search by email, filter by state, sort by last seen or storage.
 - **One account:** the same, plus its computers (name, system, app version, last use). Actions: **New link**, **Suspend**, **Reactivate**, **Revoke all tokens**, **Delete**. Each asks for confirmation and is logged.
 
-### 11.3 Settings
+### 10.3 Settings
 
 Each shows its value, default and allowed range.
 
 | Group | Setting | Default |
 |---|---|---|
 | Accounts | `max_accounts` | 50 |
-| Sync (section 9.2) | `poll_busy_seconds` (15 to 300) | 30 |
+| Sync (section 8.2) | `poll_busy_seconds` (15 to 300) | 30 |
 | | `poll_quiet_seconds` (30 to 3600) | 300 |
-| App (section 9.3) | `latest_app`, `min_app` | none |
+| App (section 8.3) | `latest_app`, `min_app` | none |
 | | `notice` | empty |
 | Website | Banner text on every page | empty |
 | | Contact address for problems and data requests | empty |
-| Free plan limits (section 5.4) | `max_notes` (1 to 20) | 5 |
+| Free plan limits (section 4.4) | `max_notes` (1 to 20) | 7 |
 | | `max_note_chars` (1 000 to 100 000) | 20 000 |
 | | `max_backups` (5 to 50) | 20 |
 | | `deleted_days` (1 to 30) | 7 |
 | | `note_storage_mb` (1 to 20): text of all notes, per account | 2 MB |
 | | `backup_storage_mb` (1 to 50): backups, per account | 5 MB |
-| | `max_writes_day` (100 to 20 000): saves, colour changes and deletes, per account | 500 |
+| | `max_writes_day` (100 to 20 000): saves, colour changes and deletes, per account | 1 000 |
 
 Under these the page estimates requests a day for the computers now connected, so the effect of a change is seen before saving it.
 
@@ -477,9 +490,9 @@ The free plan limits can be changed here at any time and apply to every account.
 
 Lowering a limit never cuts a note's text or deletes a note that is not deleted: a long note can be shortened but not grown, and no note can be added over the count. Fewer backups or days take effect at the next save or daily job, and remove old copies for good.
 
-**Not settings:** the session secret, the note key and `ADMIN_EMAILS` are set with `wrangler`, never on a page. Tokens per account and requests a minute are fixed.
+**Not settings:** the session secret, the note key and `ADMIN_EMAILS` are set with `wrangler`, never on a page. Tokens per account and requests a minute are fixed. Where defaults and changed values are kept: [design, section 4.5](02-design.md#45-settings-and-limits).
 
-## 12. Security and privacy
+## 11. Security and privacy
 
 - Each account reaches only its own notes.
 - The server stores two pieces of personal data: the email address, and where the account's latest request came from (country, region and city). No name, no photo.
@@ -494,11 +507,11 @@ The measures behind these are in the [design, section 8](02-design.md#8-security
 - Notes are not end-to-end encrypted. They are stored encrypted, but whoever runs the server, and Cloudflare, can still read them. Do not keep passwords in notes.
 - The address is public. Anyone, including an account with a faulty client or a stolen token, can use up the free daily request quota, which stops the server until 00:00 UTC. A refused request still counts, so nothing in the Worker prevents this. A Cloudflare rate limiting rule on the domain may stop a sharp flood before it reaches the Worker (to check in step S6); on the free plan there is one rule, by IP address over 10 seconds, and it would not stop a slow, steady client.
 
-## 13. Backups and recovery
+## 12. Backups and recovery
 
 | Layer | Covers | Kept |
 |---|---|---|
-| `backups` table | One user's overwritten or wiped text; restored by the user | Section 8.4 |
+| `backups` table | One user's overwritten or wiped text; restored by the user | Section 7.4 |
 | D1 Time Travel (built in) | The whole database | 7 days on the free plan |
 
 Note text in both is encrypted with the server's note key: without that key neither can be read.
@@ -509,19 +522,19 @@ Version 1.0 keeps no other copy. If the database is deleted, or damage goes unno
 
 Restoring the database: [design, section 12](02-design.md#12-operations).
 
-## 14. Deployment on Cloudflare
+## 13. Deployment on Cloudflare
 
 See the [design, section 11](02-design.md#11-deployment).
 
-## 15. Free plan budget
+## 14. Free plan budget
 
-The free plan is enough for 50 accounts, by estimate. Figures and what to do near a limit: [design, section 9](02-design.md#9-capacity-and-cost).
+The free plan is enough for 50 accounts in ordinary use, by estimate. It is not if many of them use all their daily writes. Figures and what to do near a limit: [design, section 9](02-design.md#9-capacity-and-cost).
 
-## 16. Running it alone, with little money
+## 15. Running it alone, with little money
 
 | Practice | Why |
 |---|---|
-| Own a domain from the first day (about $10 a year) | The app stores the server address. Moving from a free `workers.dev` address later would break every user's setup. Google sign-in (section 21) also needs one to show the app's name |
+| Own a domain from the first day (about $10 a year) | The app stores the server address. Moving from a free `workers.dev` address later would break every user's setup. Google sign-in (section 19) also needs one to show the app's name |
 | No passwords, email or payments | Nothing to reset, bounce or refund |
 | Invite people yourself | No mail service and no sign-up abuse. A lost key is the one thing that needs you |
 | Everything self-service: tokens, restore, export, delete | No support requests for routine things |
@@ -535,15 +548,15 @@ The free plan is enough for 50 accounts, by estimate. Figures and what to do nea
 
 **Email later, if ever.** It would be needed to send invitations, warn people before removing an unused account, or announce something. Candidates: [Resend](https://resend.com/pricing) (free for 3 000 a month, 100 a day, needs your own domain) or Cloudflare Email Sending (needs Workers Paid). Keep it behind one `send_email` function.
 
-## 17. Tests
+## 16. Tests
 
 See the [design, section 13](02-design.md#13-testing).
 
-## 18. Version 1.0 and after
+## 17. Version 1.0 and after
 
 Version 1.0 is the server and its web pages; the steps to it are in the [design, section 14](02-design.md#14-build-plan).
 
-**After 1.0: the app.** Its repository is made as in section 20.3, with the changes of section 19, and then the first few users are invited. Until it has run against the server, the contract script is the only proof that the two fit, so expect small server fixes then.
+**After 1.0: the app.** It is built to sections 2, 6 and 8 in its own repository (section 18.3), and then the first few users are invited. Until it has run against the server, the contract script is the only proof that the two fit, so expect small server fixes then.
 
 **Left for after 1.0**
 
@@ -553,50 +566,9 @@ Version 1.0 is the server and its web pages; the steps to it are in the [design,
 | Deactivate account (the user switches it off, and signing in turns it back on) | A `deactivated_at` column, a button on the account page |
 | Weekly export of the database to R2, kept 4 weeks | A Workflow that calls D1's export API ([example](https://developers.cloudflare.com/workflows/examples/backup-d1/)), a private bucket, a token. D1 answers no queries during an export, so run it at a quiet hour. Removed data then lasts up to 6 weeks, and the privacy policy changes |
 
-## 19. Changes to the desktop app
+## 18. Repositories, licence and release
 
-These are made in the app's new repository, after server 1.0.
-
-### 19.1 Its own identity
-
-A person may have both apps installed, the author among them. With the same identity, installing one could replace the other, and they would share local notes and the saved token.
-
-| | Private app | DeskNotes Community |
-|---|---|---|
-| Product name (installer, tray, window titles) | DeskNotes | DeskNotes Community |
-| Identifier, which also names the data folder | `com.andy.desknotes` | `com.tuangatech.desknotes-community` **(proposed)** |
-| Keychain service and user | `desk-notes`, `andy` | `desk-notes-community`, `connection` **(proposed)** |
-
-### 19.2 Changes
-
-| File | Change |
-|---|---|
-| `tauri.conf.json`, `secrets.rs` | The identity above |
-| `src-tauri/src/api.rs` | `/api/sticky/notes` becomes `/api/v1/notes`; send `User-Agent`, `X-Client` (an id made once) and `X-Active` (until answered, section 9.2); read `account`, `client` and `X-Poll-Seconds` |
-| `src-tauri/src/notes_list.rs` | Wait `X-Poll-Seconds`, within the bounds of section 9.2, instead of a fixed 30 s; a shorter value cuts the running wait |
-| `api.rs`, `notes_list.rs`, `windows.rs` | Switching accounts (19.3) |
-| `src/sync.ts`, and wherever 20 notes or 100 000 characters is written | Take `max_notes` and `max_note_chars` from the server; treat `note limit reached` like `20 notes already` |
-| `src/sync.ts` | Say **Account storage full**, **Too many deleted notes** (delete some forever on the web page) and **Daily limit reached** for those replies; today they would read as an app problem or a lockout. After **Daily limit reached**, stop saving only and keep reading: today any `429` stops every request |
-| `src-tauri/src/web.rs` | `/sticky` becomes `/notes`; `/sticky/backups/{id}` becomes `/backups/{id}`; the releases link points to the new repository; a **Get a token** link to `/account` |
-| `src/notes.ts`, `notes.html` | The service's address as the default (the field stays, for a local server); replace "Andy" in the wording; show the notice and the update offer |
-| Tests and docs | Point the stand-in and contract tests at the new paths |
-
-### 19.3 Switching accounts
-
-Today, a new token for the same server address keeps the local copies: only a new address sets them aside (`connection_changed`). On a multi-user server that would mix two people's notes. The fix:
-
-1. Keep the `account` id with the address and token, **and in every local note file**, as the address is today. A switch that stops halfway is then caught when a copy is next loaded.
-2. When connecting, compare it with the new token's reply. The same account: carry on.
-3. Another account or address: first send what is unsent **with the old token**, set aside the local copies, the cached list, the clocks and the settings of each note, and only then start using the new one.
-4. If the old token is refused, send nothing: set the copies aside and say how many had unsent text. It is never sent with the new token.
-
-The order matters: today the new connection is put in use before the windows are asked to send what they have. This was found by reading the code, not by running it.
-
-Unchanged: saving, offline copy, how the keychain is used, and window behaviour.
-
-## 20. Repositories, licence and release
-
-### 20.1 Two repositories
+### 18.1 Two repositories
 
 | | Server | App |
 |---|---|---|
@@ -607,15 +579,14 @@ Unchanged: saving, offline copy, how the keychain is used, and window behaviour.
 
 The server's code layout is in the [design, section 3.2](02-design.md#32-code-layout).
 
-- **`list.js` and `focus.js`** belong to the server repository. The app holds unchanged copies, as it does with Andy's today: fix a rule in the server, then copy.
-- **The API contract** (sections 7, 9 and 19) is copied into the app repository's docs, as the server's is private. A change to the API is made here first.
+- **`list.js` and `focus.js`** belong to the server repository. The app holds unchanged copies: fix a rule in the server, then copy.
+- **The API contract** (sections 2, 6 and 8) is copied into the app repository's docs, as the server's is private. A change to the API is made here first.
 
-### 20.2 The server repository
+### 18.2 The server repository
 
 - Until it is private, treat every push as published: no secrets, private server addresses, account ids or database ids. Making it private later does not take back copies already made.
-- This spec was first committed in the public `desk-notes` repository, as `docs/10-server-specs.md`. That copy is no longer updated, and stays readable there and in its history.
 
-### 20.3 The app repository
+### 18.3 The app repository
 
 **Licence:** [PolyForm Noncommercial 1.0.0](https://spdx.org/licenses/PolyForm-Noncommercial-1.0.0.html), written for software that may be used for non-commercial purposes only. Personal use, study, charities, schools and government bodies are covered.
 
@@ -626,7 +597,7 @@ The server's code layout is in the [design, section 3.2](02-design.md#32-code-la
 
 **No contributed code for now.** The README says that bug reports and ideas are welcome and pull requests are not merged. Taking code later needs contributor terms first: without them, [GitHub's terms](https://docs.github.com/en/site-policy/github-terms/github-terms-of-service) (D.6) put a contribution under the repository's non-commercial licence, and the author could not sell what contains it.
 
-### 20.4 Checklists
+### 18.4 Checklists
 
 Server 1.0:
 
@@ -637,32 +608,32 @@ Server 1.0:
 App, before its first release:
 
 - [ ] The `LICENSE` file, and the credit for Tabler Icons.
-- [ ] No private server address, account id or database id; no docs about the private app or server, and no `temp/`. A fresh git history.
+- [ ] No private server address, account id or database id, and no temporary files.
 - [ ] README: what it is, screenshots, install, the installers' warnings (not signed), and that the Mac build is as tested as it really is.
 - [ ] Private vulnerability reporting turned on in the repository's settings.
 
-## 21. Version 2.0: Google sign-in
+## 19. Version 2.0: Google sign-in
 
 Not built in version 1. It is for when there are many more users and inviting by hand is too much work. It adds self sign-up and a button that connects the app without copying a token.
 
-### 21.1 Signing in with Google
+### 19.1 Signing in with Google
 
 - Server-side authorization code flow with `state`, `nonce` and PKCE. Scopes: `openid email` only.
 - The ID token comes straight from Google's token endpoint over HTTPS; check `iss`, `aud`, `exp`, `nonce` and `email_verified`.
 - An account is identified by Google's `sub`, not by the email address, which can change.
 - With self sign-up, a first sign-in creates the account if registration is open and there are fewer than `max_accounts`.
 
-### 21.2 Accounts made before
+### 19.2 Accounts made before
 
 The user signs in with Google, then pastes their account key once; the two are linked. Any Google account works, whatever address was invited, so version 1 asks for no Gmail address. Do not link by matching email addresses: for addresses outside Gmail and Google Workspace, [Google does not vouch for who holds them now](https://developers.google.com/identity/gsi/web/guides/verify-google-id-token). Account keys keep working.
 
-### 21.3 Signing in from the app
+### 19.3 Signing in from the app
 
 The user clicks **Sign in with browser**, signs in with Google and presses **Allow**. Nothing is copied or typed. This is the usual way for a desktop app to sign in: a redirect to the computer itself, protected with PKCE ([RFC 8252](https://www.rfc-editor.org/rfc/rfc8252)).
 
 1. The app asks `GET /api/v1/server`. A server that answers `{"browser_sign_in": true}` gets the button; otherwise the app shows only the token field.
 2. The app makes a random `state` and `code_verifier`, listens on `127.0.0.1` on a free port, and opens the browser at `https://<domain>/connect?port=…&state=…&challenge=…&client=…&system=windows`. `challenge` is the SHA-256 of the verifier; `client` is its `X-Client` id.
-3. Not signed in yet: the page goes through Google first and comes back. A new user gets an account here (21.1).
+3. Not signed in yet: the page goes through Google first and comes back. A new user gets an account here (19.1).
 4. The page shows which account it is (with **Not you? Sign out**), a name for the computer that can be changed ("Windows computer"), and **Allow** and **Cancel**.
 5. **Allow** makes a one-time code and sends the browser to `http://127.0.0.1:<port>/callback?code=…&state=…`. **Cancel** sends `error=cancelled` there instead.
 6. The app checks `state`, shows "Connected, you can close this tab" in the browser, and sends the code and verifier to `POST /api/v1/connect/token`. The reply holds the token and the account id.
@@ -674,7 +645,7 @@ The user clicks **Sign in with browser**, signs in with Google and presses **All
 - The token it replaces is removed when the new one is first used, so a sign-in that fails leaves the computer connected.
 - With 10 tokens already, the page says to revoke one first.
 
-### 21.4 What it adds
+### 19.4 What it adds
 
 | Where | Addition |
 |---|---|
@@ -688,12 +659,12 @@ The user clicks **Sign in with browser**, signs in with Google and presses **All
 
 **Google setup:** a project with an external OAuth consent screen (scopes `openid`, `email`), a web OAuth client, and the app set to **Published**. Showing the app's name and logo needs [brand verification](https://developers.google.com/identity/protocols/oauth2/production-readiness/brand-verification) and a domain you have verified. Check at the time whether an app asking only for the email address shows an "unverified app" warning or has a user cap without it; this was not confirmed.
 
-## 22. Open questions
+## 20. Open questions
 
 | # | Question | Assumed here |
 |---|---|---|
 | 1 | Which domain? Needed before release, and it becomes the app's default | To be chosen |
 | 2 | Name of the app's repository? Needed for `/download` and the homepage | To be chosen |
-| 3 | Are these limits right (20 000 characters a note, 20 backups, deleted notes for 7 days)? The owner set 5 notes, 500 writes a day and 50 accounts on 2026-12-13 | Yes |
-| 4 | Are the app's identifier and keychain names (19.1) right? | Yes |
+| 3 | Are these limits right (20 000 characters a note, 20 backups, deleted notes for 7 days)? The owner set 7 notes, 1 000 writes a day and 50 accounts on 2026-12-14 | Yes |
+| 4 | Are the app's identifier and keychain names (2.4) right? | Yes |
 | 5 | A save of 100 000 characters is over the free plan's CPU limit at times ([design, section 9.1](02-design.md#91-measured-in-step-s0)). Lower the top of the `max_note_chars` range to 50 000? | Kept at 100 000; the default is 20 000 |

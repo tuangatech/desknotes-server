@@ -13,7 +13,7 @@ The [spec](01-server-specs.md) says what the server does. This document says how
 | Runs on Cloudflare's free plan: 10 ms CPU a request, 100 000 requests and 100 000 D1 rows written a day, 500 MB a database | Little work per request, few rows per write, hard limits per account |
 | One person runs it | One deployable, one database, no servers to patch, nothing that needs on-call work |
 | Typed text must never be lost | Every replaced text that matters is kept; errors are reported so that clients retry |
-| The desktop app already exists | The server keeps the protocol that app speaks today, with new paths |
+| The desktop app and the web page are built to one API | Paths, headers, replies and `ETag` behaviour are fixed by spec sections 6 and 8 |
 | Up to 50 accounts | Simple queries are enough. No cache layer, queue or sharding |
 
 ## 2. Key decisions
@@ -22,9 +22,9 @@ The [spec](01-server-specs.md) says what the server does. This document says how
 |---|---|---|
 | One Worker for API, pages, admin and jobs | One thing to deploy and roll back; shared rules | Separate services: more moving parts, no scaling need |
 | One D1 database for all accounts | Simple migrations, admin totals in one query | A database per account: the free plan allows only 10 |
-| Optimistic concurrency on a version number | D1 has no interactive transactions, and clients already send `base_version` | Durable Objects as a lock per note: not needed at this write rate |
-| Last save wins, replaced text kept as a backup | Behaviour the app has today; nothing to merge | Server-side merge or CRDTs: needs base texts and a new client |
-| Polling with `ETag`, interval set by the server | Works with the app as it is; the server can slow everyone down | WebSockets or push: needs Durable Objects and client work |
+| Optimistic concurrency on a version number | D1 has no interactive transactions, and clients send `base_version` | Durable Objects as a lock per note: not needed at this write rate |
+| Last save wins, replaced text kept as a backup | Nothing to merge, and the clients stay simple | Server-side merge or CRDTs: needs base texts and a more complex client |
+| Polling with `ETag`, interval set by the server | Simple clients; the server can slow everyone down | WebSockets or push: needs Durable Objects and client work |
 | Random opaque tokens, stored as SHA-256 | Revocable at once | JWTs: hard to revoke, nothing gained with one server |
 | Server-rendered pages with a little script | Small, fast on a phone, escaping in one place | A single-page app: more code for three screens |
 | SQL by hand, no ORM | The concurrency rules depend on exact statements | ORM: hides what runs, adds CPU time |
@@ -98,6 +98,7 @@ desknotes-server/
 ├── wrangler.jsonc · package.json · migrations/
 ├── src/
 │   ├── index.ts      fetch and scheduled handlers
+│   ├── settings.ts   every setting's default and allowed range
 │   ├── http/         middleware: limits, auth, Origin, headers, errors
 │   ├── auth/         tokens, keys, sessions, invitations
 │   ├── api/          /api/v1
@@ -177,6 +178,20 @@ Cloudflare works out where each request comes from and puts it on `request.cf`, 
 
 In step S0 all three were filled in for a home connection. It is where the network connection comes out: a VPN or a mobile network can put someone somewhere else.
 
+### 4.5 Settings and limits
+
+| What | Kept in | Changed by |
+|---|---|---|
+| Default and allowed range of each admin setting ([spec 10.3](01-server-specs.md#103-settings)) | `src/settings.ts`, in git | A deploy |
+| A value an admin changed | The `settings` table, with a row only for what differs from the default | `/admin/settings`: in effect within a minute, no deploy |
+| Tokens an account | `src/settings.ts` | A deploy |
+| Requests a minute | `wrangler.jsonc` (`ratelimits`) | A deploy |
+| Worker and database names, routes | `wrangler.jsonc` | A deploy |
+| Account and database ids | `wrangler.local.jsonc`, not in git | By hand |
+| `SESSION_SECRET`, `NOTE_KEY_1`, `ADMIN_EMAILS` | Worker secrets; `.dev.vars` locally | `wrangler secret put` |
+
+Not a YAML file: it would be built into the Worker at deploy, so changing it would still need a deploy, and it would need a parser.
+
 ## 5. Data model
 
 `migrations/0001_init.sql`:
@@ -191,7 +206,7 @@ CREATE TABLE accounts (
     suspended_at      TEXT,                           -- kept while 'deleting', so cancelling cannot lift it
     delete_after      TEXT,                           -- set while 'deleting'
     deleted_by        TEXT    CHECK (deleted_by IN ('user', 'admin')),  -- who asked, while 'deleting'
-    writes_today      INTEGER NOT NULL DEFAULT 0,     -- spec 5.4
+    writes_today      INTEGER NOT NULL DEFAULT 0,     -- spec 4.4
     writes_day        TEXT,                           -- the UTC day that writes_today counts
     session_version   INTEGER NOT NULL DEFAULT 1,     -- +1 signs out everywhere
     terms_accepted_at TEXT,                           -- NULL while invited
@@ -214,14 +229,14 @@ CREATE TABLE tokens (
 );
 CREATE INDEX tokens_by_account ON tokens (account_id);
 
-CREATE TABLE invites (                                -- one-time links, spec 5.1
+CREATE TABLE invites (                                -- one-time links, spec 4.1
     code_hash  TEXT PRIMARY KEY,
     account_id TEXT NOT NULL UNIQUE REFERENCES accounts(id) ON DELETE CASCADE,
     expires_at TEXT NOT NULL,
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
-CREATE TABLE presence (                               -- who was in use lately, spec 9.2
+CREATE TABLE presence (                               -- who was in use lately, spec 8.2
     account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
     client     TEXT NOT NULL,                         -- the client's X-Client id
     active_at  TEXT NOT NULL DEFAULT (datetime('now')),
@@ -261,7 +276,7 @@ CREATE TABLE backups (
 );
 CREATE INDEX backups_by_note ON backups (account_id, note_uid, id);
 
-CREATE TABLE settings (name TEXT PRIMARY KEY, value TEXT NOT NULL);  -- spec 11.3, and when the daily job last ran
+CREATE TABLE settings (name TEXT PRIMARY KEY, value TEXT NOT NULL);  -- spec 10.3, and when the daily job last ran
 
 CREATE TABLE admin_log (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -303,7 +318,7 @@ save(account, uid, content, base_version, device, kind), at most 3 tries:
     else:
         old = decrypt(cur.content)                  -- a failure is a 503, nothing written
         content equals old: return the current version
-        keep = worth_keeping(cur, old, content, base_version != cur.version)     -- spec 8.1
+        keep = worth_keeping(cur, old, content, base_version != cur.version)     -- spec 7.1
         encrypt content and title
         DB.batch([                                  -- one transaction
             if keep: INSERT INTO backups (…) SELECT … FROM notes
@@ -330,7 +345,7 @@ Restoring a deleted note uses one conditional `UPDATE` with the same note count.
 
 ### 6.2 Pruning
 
-Both statements run only in a batch that added a backup. A backup is **protected** if it is the first one of its day, for the last 7 days (spec 8.4).
+Both statements run only in a batch that added a backup. A backup is **protected** if it is the first one of its day, for the last 7 days (spec 7.4).
 
 Count, for one note (`?1` account, `?2` note, `?3` `max_backups`):
 
@@ -372,7 +387,7 @@ Age is handled by the daily job.
 
 - The list `ETag` is a hash of the whole reply, so a change to a note, a colour or a setting changes it. A note's `ETag` is its version. Cloudflare may make it weak (`W/"…"`) on the way out, so the server ignores `W/` when comparing.
 - An unchanged reply is a `304`. It saves bytes and client work, not a request: the quota counts it.
-- `X-Poll-Seconds` comes from `presence`. Writes to that table are throttled and capped (spec 9.2).
+- `X-Poll-Seconds` comes from `presence`. Writes to that table are throttled and capped (spec 8.2).
 - D1 read replication stays off, so a client always reads its own write.
 
 ## 8. Security
@@ -396,7 +411,7 @@ A D1 database has no public address and no password to guess. There are two ways
 
 | Guard | Measure |
 |---|---|
-| Cloudflare login | A security key or an authenticator app as second factor, not only email; backup codes kept offline. The same for the mailbox that can reset the password. The login also opens the other project's account, so one stolen login loses both |
+| Cloudflare login | A security key or an authenticator app as second factor, not only email; backup codes kept offline. The same for the mailbox that can reset the password. The login also opens the owner's other Cloudflare account, so one stolen login loses both |
 | Access to the account | No other members. No global API key and no API token unless something needs one; then only the permissions it needs |
 | Deploying | By hand from the owner's laptop. CI holds no Cloudflare credential |
 | The laptop | Disk encryption and a locked screen: `wrangler login` leaves a credential on it |
@@ -437,7 +452,7 @@ The risk is not a clever attack but one forgotten `WHERE`. So several layers eac
 5. **Nothing personal is shared between requests.** A Worker instance serves many users one after another. No account's data is kept in a variable outside the request, nor in Cloudflare's cache; only the settings are. Personal replies are `Cache-Control: no-store`.
 6. **Tests prove it.** Two accounts try every route with each other's ids. The test lists the router's routes and fails when one has no such case, so a new route cannot skip it.
 
-In the clients, web drafts are stored under the account id and removed on signing out, and the app keeps the account id in every local file (spec section 19.3), so a shared computer does not mix two people's notes.
+In the clients, web drafts are stored under the account id and removed on signing out, and the app keeps the account id in every local file (spec section 2.3), so a shared computer does not mix two people's notes.
 
 ### 8.5 Encryption of note text
 
@@ -485,7 +500,7 @@ It is `TEXT` and not `BLOB` because D1 gives a `BLOB` back as a JavaScript array
 - [ ] The note key is in the password manager; an export of the database shows no note text or title.
 - [ ] The privacy page says what 8.6 says, and what location is kept.
 
-What is not protected is listed in [spec section 12](01-server-specs.md#12-security-and-privacy).
+What is not protected is listed in [spec section 11](01-server-specs.md#11-security-and-privacy).
 
 ## 9. Capacity and cost
 
@@ -506,12 +521,12 @@ Assumed for each account: another device in use for 2 hours a day, and about 450
 |---|---|---|
 | Worker requests | 100 000 a day | the table above |
 | CPU per request | 10 ms | measured, section 9.1 |
-| D1 rows written | 100 000 a day | about 50 000 if every account used all 500 writes |
+| D1 rows written | 100 000 a day | 100 000 or more if every account used all 1 000 writes; far less in ordinary use |
 | D1 rows read | 5 million a day | under 3 million |
 | D1 size | 500 MB a database | well under, at a few hundred KB an account |
 | Cron Triggers | 5 an account | 1 |
 
-- **Worst case for writes.** A save writes about 2 rows, and about 6 when it keeps a backup and prunes. If all 50 accounts used every write on destructive edits, that is 150 000 rows, over the limit. Saves would then fail with `503` until 00:00 UTC, and computers would keep their text.
+- **Worst case for writes.** A save writes about 2 rows, and about 6 when it keeps a backup and prunes. If all 50 accounts used all 1 000 writes, that is 100 000 rows with saves that keep nothing and 300 000 with destructive edits: at or over the limit. Saves would then fail with `503` until 00:00 UTC, and computers would keep their text.
 - **Heaviest read.** The size pruning reads all of an account's backups. It runs only when a backup is added.
 - **Storage ceiling.** If every account filled its limits (7 MB), 50 accounts would use 350 MB.
 - **Levers without a new app release:** raise `poll_busy_seconds`, then `poll_quiet_seconds`; lower `max_writes_day` or `max_accounts`.
@@ -629,7 +644,7 @@ Ignored by git: `node_modules/`, `.wrangler/`, `.dev.vars`, `wrangler.local.json
 | A phone: `127.0.0.1` on a phone is the phone itself | The staging address, which has HTTPS |
 | Secure cookies: browsers differ on plain `http`. If yours does not keep `__Host-session` on `127.0.0.1`, start with `--local-protocol https` | Try in step S2 |
 
-The private DeskNotes app cannot be used as a test client: it calls other paths. The contract script of section 13 stands in until the community app exists. If a local copy of the private app's server is running, it also uses port 8099; stop one of them.
+Until the app exists, the contract script of section 13 stands in for it.
 
 ## 11. Deployment
 
@@ -678,7 +693,14 @@ Staging is free, but its requests and rows count against the same daily quotas.
 
 ### 11.2 Cloudflare account and domain
 
-The server has **its own account, `DeskNotes-Server`**, under the same login as the other project's account. That keeps the daily quotas, the deploys and any trouble Cloudflare has with this service apart from the other project's backups (in R2). It does not protect against a stolen login, which opens both (section 8.2).
+The server has **its own account, `DeskNotes-Server`**, under the same login as the owner's other Cloudflare account. That keeps the daily quotas, the deploys and any trouble Cloudflare has with this service apart from anything else the owner runs. It does not protect against a stolen login, which opens both (section 8.2).
+
+| Setting | Chosen |
+|---|---|
+| Database region | Eastern North America (`--location=enam`), for staging and production. Cloudflare takes it as a preference. Treat it as permanent: no way to move a database is documented |
+| `workers.dev` subdomain | `desknotes-server` |
+| Workers | `desknotes`, `desknotes-staging` |
+| Databases | `desknotes`, `desknotes-staging` |
 
 **There is no domain yet. Nothing has to be done today.**
 
@@ -687,7 +709,7 @@ The server has **its own account, `DeskNotes-Server`**, under the same login as 
 | Building and testing (phases A to C) | `127.0.0.1`, then the free `workers.dev` address | The account has a `workers.dev` subdomain since step S0: a deploy run without a terminal registers one unasked. It can be changed in the dashboard |
 | Before version 1.0 (step S6), and before anyone's app points at the server | Your own domain | Buy it and attach it |
 
-The domain must come first because the app stores the server address: moving later breaks every user's setup (spec section 16).
+The domain must come first because the app stores the server address: moving later breaks every user's setup (spec section 15).
 
 **Buying it.** In the dashboard, with `DeskNotes-Server` selected, open **Register domains**, search, and buy. It needs a verified email address and a payment method, and a `.com` costs about $10 a year. Buying it there puts it on Cloudflare's nameservers, ready for the Worker. Leave auto-renew on: a lapsed domain can be bought by someone else, who would then receive the app's tokens.
 
@@ -699,11 +721,11 @@ Needs the Cloudflare account and, before release, a domain.
 
 ```powershell
 npx wrangler login
-npx wrangler d1 create desknotes
-npx wrangler d1 create desknotes-staging
+npx wrangler d1 create desknotes --location=enam
+npx wrangler d1 create desknotes-staging --location=enam
 ```
 
-`--location` on `d1 create` picks the region. The account id and database ids do not go into git while the repository is public (spec section 20.2). Keep them in `wrangler.local.jsonc`, a git-ignored copy of `wrangler.jsonc` with `account_id` and the real `database_id` values **(proposed)**, and pass it with `-c`:
+`--location` picks the region (section 11.2). The account id and database ids do not go into git while the repository is public (spec section 18.2). Keep them in `wrangler.local.jsonc`, a git-ignored copy of `wrangler.jsonc` with `account_id` and the real `database_id` values **(proposed)**, and pass it with `-c`:
 
 ```powershell
 npx wrangler d1 migrations apply desknotes --remote -c wrangler.local.jsonc
@@ -763,7 +785,7 @@ Deploying stays a manual command.
 
 ### 12.1 Daily job
 
-One Cron Trigger at 03:00 UTC, all of it SQL so that it fits the CPU limit: note the time it ran, then remove what the [spec, section 13](01-server-specs.md#13-backups-and-recovery) lists. It is safe to run twice.
+One Cron Trigger at 03:00 UTC, all of it SQL so that it fits the CPU limit: note the time it ran, then remove what the [spec, section 12](01-server-specs.md#12-backups-and-recovery) lists. It is safe to run twice.
 
 ### 12.2 Restore
 
@@ -802,7 +824,7 @@ Domain rules are tested as plain functions. Everything with SQL or HTTP runs in 
 | Sign-in | wrong key; a key used as a token, and a token used as a key; a new key signs out other browsers; rate limit |
 | Save | create and repeated create; `ETag`/`304`; stale base makes one backup; identical text does nothing; blank unknown uid; the note and length limits, lowered limits, and revival; the title follows the text; `404` and `410`; line endings; 413, 415, 422 |
 | Limits | making and deleting notes over and over never removes a deleted note early and stops at 3 × `max_notes`; **Delete forever** makes room; the daily write limit and its reset at 00:00 UTC |
-| History and pruning | every rule of spec 8.1 and its opposite; count, size and age; a flood of saves keeps each day's protected backup; newest never removed |
+| History and pruning | every rule of spec 7.1 and its opposite; count, size and age; a flood of saves keeps each day's protected backup; newest never removed |
 | Concurrency | parallel saves to one note keep every replaced text; parallel creates never exceed either note count |
 | Security | every route without a credential; no token or key shown a second time; `Origin` check; a `DELETE` with a token and no content type works; hostile text is escaped; admin routes for a non-admin; headers on static files |
 | Encryption | stored notes, titles and backups never hold the text; the same text twice gives different bytes; bytes moved to another account or note do not decrypt; a wrong or missing key is `503` and changes nothing; empty text; two key numbers side by side |
@@ -856,9 +878,10 @@ Done when: CPU stays within 10 ms, or the design is changed, and nothing surpris
 **S1: notes API**
 
 - [ ] The schema of section 5 as the first real migration.
+- [ ] `src/settings.ts`: the defaults and ranges of section 4.5.
 - [ ] `notes/`: the rules for keeping and pruning backups, as pure functions.
 - [ ] Encryption of note text (section 8.5) in `db/`.
-- [ ] `db/` and `api/`: the calls of spec section 7, concurrency, limits, `ETag`, polling interval.
+- [ ] `db/` and `api/`: the calls of spec section 6, concurrency, limits, `ETag`, polling interval.
 - [ ] Middleware: size, token, rate limit, errors, the log line with location.
 - [ ] Test accounts made by a seed script.
 
@@ -910,11 +933,11 @@ Done when: staging is restored.
 - [ ] README: self-contained set-up, deploy, restore and security limits.
 - [ ] **You:** make the repository private.
 
-Done when: the server checklist of spec section 20.4 is complete.
+Done when: the server checklist of spec section 18.4 is complete.
 
 ### 14.5 Phase E: the app
 
-After 1.0, in a new public repository: made as in spec section 20.3, with the changes of spec section 19, checked against the app checklist of spec section 20.4. Then invite the first few users.
+After 1.0, the app, in its own public repository (spec section 18.3): built to spec sections 2, 6 and 8, and checked against the app checklist of spec section 18.4. Then invite the first few users.
 
 ## 15. Risks
 
@@ -922,7 +945,8 @@ After 1.0, in a new public repository: made as in spec section 20.3, with the ch
 |---|---|---|
 | The app is built after the server | A mismatch shows late | The contract script; keep API changes additive |
 | 10 ms CPU is too little for the largest note | Requests fail | Measured (section 9.1): fine at 20 000 characters, not at 100 000. Do not raise `max_note_chars` far without measuring, or pay for the plan |
-| 500 writes a day is too few for a heavy user | Saving stops until the next day; the text stays on the computer | Watch the refusals; an admin raises the limit |
-| One public address and a shared quota | Anyone can stop the service for a day | Accepted; see [spec section 12](01-server-specs.md#12-security-and-privacy) |
+| 1 000 writes a day is too few for a heavy user | Saving stops until the next day; the text stays on the computer | Watch the refusals; an admin raises the limit |
+| 50 accounts at 1 000 writes a day can pass the database's daily row writes | Saves fail until 00:00 UTC; computers keep their text | Lower `max_writes_day`, or pay for the plan |
+| One public address and a shared quota | Anyone can stop the service for a day | Accepted; see [spec section 11](01-server-specs.md#11-security-and-privacy) |
 | The note key is lost | Every note and backup is unreadable, for good | A copy in the password manager before the first real note; try it in the restore drill |
 | One operator, one copy of the data | A lost database is lost | Accepted for 1.0; users can download their data; weekly export comes later |

@@ -17,7 +17,7 @@ export default {
       return json({ error: "not found" }, 404);
     } catch (error) {
       console.error(error instanceof Error ? error.message : "unknown error");
-      // Always 5xx: the app keeps the text and retries, but gives up on most 4xx (spec 8.3).
+      // Always 5xx: the app keeps the text and retries, but gives up on most 4xx (spec 7.3).
       return json({ error: "server error" }, 503);
     }
   },

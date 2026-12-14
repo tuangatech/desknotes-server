@@ -13,7 +13,7 @@ A free, invite-only note service that keeps a few small plain-text notes in step
 
 Note text is encrypted in the database, but notes are **not** end-to-end encrypted: whoever runs the server, and Cloudflare, can read them.
 
-The limits for free accounts are in [section 5.4 of the spec](docs/01-server-specs.md#54-limits-per-account).
+The limits for free accounts are in [section 4.4 of the spec](docs/01-server-specs.md#44-limits-per-account).
 
 ## Planned stack
 
