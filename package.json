@@ -1,0 +1,21 @@
+{
+  "name": "desknotes-server",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.19"
+  },
+  "scripts": {
+    "dev": "wrangler dev --port 8099 --infer-origin-from-routes=false --test-scheduled",
+    "test": "vitest run",
+    "types": "wrangler types",
+    "typecheck": "wrangler types && tsc --noEmit",
+    "migrate:local": "wrangler d1 migrations apply desknotes --local"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-plugin": "^1.11.3",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2",
+    "wrangler": "^4.173.1"
+  }
+}

@@ -2,7 +2,7 @@
 
 A free, invite-only note service that keeps a few small plain-text notes in step between a Windows or Mac app and a web page, including on a phone. It is built to run on Cloudflare's free plan.
 
-**Status:** specification only. No code has been written and nothing is running yet.
+**Status:** project skeleton only. It answers `/health`; nothing of the service is built or deployed yet.
 
 ## What it will do
 
@@ -18,6 +18,18 @@ The limits for free accounts are in [section 5.4 of the spec](docs/01-server-spe
 ## Planned stack
 
 Cloudflare Workers with TypeScript, Hono, D1 (SQLite) and Cron Triggers. Tests with Vitest.
+
+## Running it locally
+
+Needs Node.js 22.19 or later. No Cloudflare account is needed.
+
+```powershell
+npm install
+npm run migrate:local
+npm run dev
+```
+
+The server is at `http://127.0.0.1:8099/health`. `npm test` runs the tests and `npm run typecheck` checks the types.
 
 ## Repositories
 
@@ -44,7 +56,7 @@ Cloudflare Workers with TypeScript, Hono, D1 (SQLite) and Cron Triggers. Tests w
 | S5 | Daily clean-up and restore |
 | S6 | Version 1.0 |
 
-Set-up, deployment and restore steps will be added here as the code is written.
+Deployment and restore steps will be added here as the code is written.
 
 ## Licence and contributions
 

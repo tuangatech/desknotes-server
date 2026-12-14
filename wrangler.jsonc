@@ -1,0 +1,23 @@
+// wrangler.jsonc
+// The real account and database ids are not kept here: see docs/02-design.md, section 11.3.
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "desknotes",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  // Until there is a domain. Then false, with "routes".
+  "workers_dev": true,
+  "preview_urls": false,
+  "assets": { "directory": "./public" },
+  // Automatic invocation logs would record IP addresses.
+  "observability": { "enabled": true, "logs": { "invocation_logs": false } },
+  "d1_databases": [{ "binding": "DB", "database_name": "desknotes", "database_id": "local" }],
+  "ratelimits": [{ "name": "LIMIT", "namespace_id": "1001", "simple": { "limit": 120, "period": 60 } }],
+  "env": {
+    "staging": {
+      "workers_dev": true,
+      "d1_databases": [{ "binding": "DB", "database_name": "desknotes-staging", "database_id": "local-staging" }],
+      "ratelimits": [{ "name": "LIMIT", "namespace_id": "1002", "simple": { "limit": 120, "period": 60 } }]
+    }
+  }
+}

@@ -1,6 +1,6 @@
 # DeskNotes Server: Spec
 
-**Status:** draft, nothing built · **Owner:** Tuan · **Last updated:** 2026-12-14
+**Status:** draft, project skeleton only · **Owner:** Tuan · **Last updated:** 2026-12-14
 
 This is the server for **DeskNotes Community**, a free, multi-user note service run by the author on Cloudflare. It lives in two new repositories: this one for the server, private from version 1.0, and a public one for the desktop app (section 20). The author's own private setup stays as it is and is not migrated. This file is the only copy of the spec that is kept up to date.
 
@@ -132,7 +132,7 @@ Removal takes the account's notes, backups and tokens. It leaves D1's restore hi
 | Text of all notes, deleted ones included | 2 MB | `note_storage_mb` | `413 {"error": "account storage full"}` for a save that would grow it |
 | Backups of one account | 5 MB | `backup_storage_mb` | the oldest are removed |
 | Tokens | 10 | no | the account page says so |
-| Requests | 120 a minute | no | `429` with `Retry-After` |
+| Requests | 120 a minute, counted loosely ([design, section 9.1](02-design.md#91-measured-in-step-s0)) | no | `429` with `Retry-After` |
 
 Deleted notes are not removed early because a stolen token, or a faulty client, could make and delete throwaway notes until the real ones were gone, backups included. **Delete forever**, on the web page, makes room.
 
@@ -240,7 +240,7 @@ Blank text is never kept. A save that only adds text, with an up-to-date base, k
 
 "Removed" is the stretch of the old text between the start and the end it shares with the new text.
 
-**Count characters by code point**, not by JavaScript's `length`, for every character limit and rule. Storage limits count bytes.
+**Count characters by code point**, not by JavaScript's `length`, for every character limit and rule. Storage limits count the bytes stored, which for encrypted text is about a third more than the text.
 
 ### 8.2 Two saves at the same moment
 
@@ -696,3 +696,4 @@ The user clicks **Sign in with browser**, signs in with Google and presses **All
 | 2 | Name of the app's repository? Needed for `/download` and the homepage | To be chosen |
 | 3 | Are these limits right (20 000 characters a note, 20 backups, deleted notes for 7 days)? The owner set 5 notes, 500 writes a day and 50 accounts on 2026-12-13 | Yes |
 | 4 | Are the app's identifier and keychain names (19.1) right? | Yes |
+| 5 | A save of 100 000 characters is over the free plan's CPU limit at times ([design, section 9.1](02-design.md#91-measured-in-step-s0)). Lower the top of the `max_note_chars` range to 50 000? | Kept at 100 000; the default is 20 000 |

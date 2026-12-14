@@ -1,0 +1,6 @@
+# Static files do not pass through the Worker, so their headers are set here.
+/*
+  Content-Security-Policy: default-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'
+  Strict-Transport-Security: max-age=31536000
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: same-origin

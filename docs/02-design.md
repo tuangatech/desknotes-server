@@ -1,6 +1,6 @@
 # DeskNotes Server: Design
 
-**Status:** draft, nothing built · **Owner:** Tuan · **Last updated:** 2026-12-14
+**Status:** draft, project skeleton only · **Owner:** Tuan · **Last updated:** 2026-12-14
 
 The [spec](01-server-specs.md) says what the server does. This document says how it is built. Where the two disagree about behaviour, the spec wins. Choices marked **(proposed)** are open to change.
 
@@ -85,7 +85,7 @@ flowchart LR
 | Encryption | Web Crypto, AES-256-GCM | Note text and titles, before they reach D1 (section 8.5) |
 | Location | `request.cf` | Country, region and city of each request (section 4.4) |
 | Static files | Workers static assets | Served without running the Worker, and not counted as requests |
-| Rate limit | Workers rate limiting binding | 120 a minute per account; by IP address before signing in. Approximate: it counts per Cloudflare location |
+| Rate limit | Workers rate limiting binding | 120 a minute per account; by IP address before signing in. Approximate: it counts per Cloudflare location, and loosely (section 9.1) |
 | Jobs | One Cron Trigger | The daily clean-up |
 | Tests | Vitest with `@cloudflare/vitest-plugin` | Runs inside the Workers runtime against a local D1 |
 
@@ -175,7 +175,7 @@ Cloudflare works out where each request comes from and puts it on `request.cf`, 
 - **On the account:** the location of its latest request, written together with `last_seen_at`, at most hourly, so it costs no extra row write. The latest one only, no history.
 - **Shown to:** admins, as counts by country and region and per account. It is part of the user's export, and the privacy page says that it is kept.
 
-It is where the network connection comes out: a VPN or a mobile network can put someone somewhere else.
+In step S0 all three were filled in for a home connection. It is where the network connection comes out: a VPN or a mobile network can put someone somewhere else.
 
 ## 5. Data model
 
@@ -231,15 +231,15 @@ CREATE TABLE presence (                               -- who was in use lately, 
 CREATE TABLE notes (
     account_id TEXT    NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
     uid        TEXT    NOT NULL,                      -- [a-z0-9-]{1,36}; chosen by the client
-    content    BLOB    NOT NULL DEFAULT x'',          -- the text, LF line endings, encrypted (8.5)
-    title      BLOB    NOT NULL DEFAULT x'',          -- encrypted; set at each save, so the list never reads content
+    content    TEXT    NOT NULL DEFAULT '',           -- the text, LF line endings, encrypted, base64 (8.5)
+    title      TEXT    NOT NULL DEFAULT '',           -- likewise; set at each save, so the list never reads content
     chars      INTEGER NOT NULL DEFAULT 0,            -- characters in the text: SQL cannot read it
     version    INTEGER NOT NULL DEFAULT 1,            -- +1 on every change of the text
     device     TEXT,                                  -- label of who saved: 'mac', 'windows', 'web'
     color      TEXT,                                  -- NULL until one is picked
     kind       TEXT    NOT NULL DEFAULT 'note' CHECK (kind IN ('note', 'focus')),
     deleted_at TEXT,                                  -- NULL: not deleted
-    size       INTEGER GENERATED ALWAYS AS (length(content)) STORED,  -- stored bytes
+    size       INTEGER GENERATED ALWAYS AS (length(content)) STORED,  -- stored bytes (base64 is ASCII)
     created_at TEXT    NOT NULL DEFAULT (datetime('now')),
     updated_at TEXT    NOT NULL DEFAULT (datetime('now')),         -- when the text was saved
     PRIMARY KEY (account_id, uid)
@@ -249,8 +249,8 @@ CREATE TABLE backups (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     account_id  TEXT    NOT NULL,
     note_uid    TEXT    NOT NULL,
-    content     BLOB    NOT NULL,                     -- encrypted, copied from the note
-    title       BLOB    NOT NULL,                     -- likewise: the backup list shows it
+    content     TEXT    NOT NULL,                     -- encrypted, copied from the note
+    title       TEXT    NOT NULL,                     -- likewise: the backup list shows it
     chars       INTEGER NOT NULL,
     version     INTEGER NOT NULL,                     -- the version that text had
     device      TEXT,
@@ -273,7 +273,7 @@ CREATE TABLE admin_log (
 ```
 
 - Every main query is served by a key or an index: token by hash, account by key hash, notes by `(account_id, uid)`, backups by `(account_id, note_uid)`.
-- `content` and `title` hold encrypted bytes, so SQL can copy them but not read them. That is why `chars` is stored. `size` counts stored bytes, 29 more than the text.
+- `content` and `title` hold encrypted text, so SQL can copy them but not read them. That is why `chars` is stored. `size` counts what is stored, about a third more than the text.
 - Deleting an account row removes everything it owns through the cascades. `admin_log` has no foreign key on purpose, so the record stays.
 - Migrations are additive, so an older Worker keeps running on a newer database.
 - A new state cannot be added to the check on `status` without rebuilding the table, which is risky with the cascades. A later state, such as deactivated, gets its own column, as `suspended_at` has.
@@ -370,7 +370,7 @@ Age is handled by the daily job.
 
 ## 7. Sync
 
-- The list `ETag` is a hash of the whole reply, so a change to a note, a colour or a setting changes it. A note's `ETag` is its version.
+- The list `ETag` is a hash of the whole reply, so a change to a note, a colour or a setting changes it. A note's `ETag` is its version. Cloudflare may make it weak (`W/"…"`) on the way out, so the server ignores `W/` when comparing.
 - An unchanged reply is a `304`. It saves bytes and client work, not a request: the quota counts it.
 - `X-Poll-Seconds` comes from `presence`. Writes to that table are throttled and capped (spec 9.2).
 - D1 read replication stays off, so a client always reads its own write.
@@ -447,17 +447,17 @@ The server encrypts note text before it reaches D1, and decrypts it after readin
 |---|---|
 | What | The text and the title of every note and backup. The rest stays readable, because the server queries it: email addresses, locations, colours, character counts, sizes and times |
 | Cipher | AES-256-GCM through Web Crypto, which is built into Workers. A new random 12-byte IV every time |
-| Stored as | 1 byte with the key number, the IV, then the ciphertext with its 16-byte tag. Empty text is stored as nothing |
+| Stored as | base64 `TEXT` of: 1 byte with the key number, the IV, then the ciphertext with its 16-byte tag. Empty text is stored as `''` |
 | Tied to its owner | The account id, the note uid and the field (`text` or `title`) are authenticated with it. The account id used to decrypt is the one from the credential, so bytes read from another account by mistake do not decrypt. A note and its backups use the same field name, so SQL can copy one into the other |
 | Key | `NOTE_KEY_1`: 32 random bytes, a Worker secret. Staging and local development have their own |
-| When it fails | A missing or wrong key, or damaged bytes, is a `503`. Nothing is shown as empty and nothing is overwritten |
+| When it fails | A missing or wrong key, or damaged data, is a `503`. Nothing is shown as empty and nothing is overwritten |
 
 - **Losing the key loses every note and backup.** Cloudflare does not show a secret again, so the key goes into the owner's password manager before the first real note.
 - **Replacing the key:** add `NOTE_KEY_2`. The Worker writes with the highest number and reads with whichever the bytes carry. A job re-encrypts the old rows, then the old secret is removed. Keep the old key in the password manager for as long as Time Travel can bring those rows back (7 days).
 - **It protects against** a copy of the database getting out: an export, a look in the D1 console, a stolen API token that reaches only D1, a query gone wrong.
 - **It does not protect against** whoever controls the Cloudflare account, who can deploy code that uses the key. It is not end-to-end encryption.
 
-D1 gives a `BLOB` back as a JavaScript array ([Cloudflare's page](https://developers.cloudflare.com/d1/worker-api/)), to be turned into bytes before decrypting. What that and the cipher cost in CPU time is measured in step S0.
+It is `TEXT` and not `BLOB` because D1 gives a `BLOB` back as a JavaScript array ([Cloudflare's page](https://developers.cloudflare.com/d1/worker-api/)), which costs far more CPU time (section 9.1).
 
 ### 8.6 What the owner can see
 
@@ -489,7 +489,7 @@ What is not protected is listed in [spec section 12](01-server-specs.md#12-secur
 
 ## 9. Capacity and cost
 
-All figures are estimates, not measurements. Limits as read from Cloudflare's pages on 2026-12-12; check them again before release.
+All figures are estimates, except those of 9.1. Limits as read from Cloudflare's pages on 2026-12-12; check them again before release.
 
 On its timer a quiet computer asks 12 times an hour and a busy one 120. A sleeping computer does not ask.
 
@@ -505,7 +505,7 @@ Assumed for each account: another device in use for 2 hours a day, and about 450
 | Limit | Free plan | Expected at 50 accounts |
 |---|---|---|
 | Worker requests | 100 000 a day | the table above |
-| CPU per request | 10 ms | **not measured** (step S0) |
+| CPU per request | 10 ms | measured, section 9.1 |
 | D1 rows written | 100 000 a day | about 50 000 if every account used all 500 writes |
 | D1 rows read | 5 million a day | under 3 million |
 | D1 size | 500 MB a database | well under, at a few hundred KB an account |
@@ -516,6 +516,26 @@ Assumed for each account: another device in use for 2 hours a day, and about 450
 - **Storage ceiling.** If every account filled its limits (7 MB), 50 accounts would use 350 MB.
 - **Levers without a new app release:** raise `poll_busy_seconds`, then `poll_quiet_seconds`; lower `max_writes_day` or `max_accounts`.
 - **Move to Workers Paid** ($5 a month; 10 million requests a month, 10 GB database) when requests stay near the limit after those, CPU errors appear, or the database passes 350 MB.
+
+### 9.1 Measured in step S0
+
+A throw-away Worker on the free plan, with encrypted text stored as base64 (section 8.5). CPU time in milliseconds as `wrangler tail` reported it: the middle value, with the worst in brackets. Two runs, Vietnamese text with emoji, on 2026-12-14.
+
+| Call | 20 000 characters | 100 000 characters |
+|---|---|---|
+| Save, keeping a backup and pruning | 3 to 4 (15) | 6 to 9 (25) |
+| Read a note | 1 (3) | 4 (7) |
+| Note page, the text escaped | 1 (4) | 4 (6) |
+| Export 5 backups | 6 (7) | 11 to 12 (25) |
+| List of 5 titles | 1 (2) | |
+
+- **The default of 20 000 characters fits** the 10 ms limit: the middle values are 6 ms or less, though one save took 15. 100 000, the most an admin can set, does not fit reliably.
+- **No request was cut off.** Cloudflare lets a Worker run over now and then, and stops it when it does so consistently ([limits](https://developers.cloudflare.com/workers/platform/limits/)).
+- The throw-away code had no routing, token lookup or `presence`, so the real server will use somewhat more.
+- **`BLOB` storage was rejected:** saving 100 000 characters took 13 to 21 ms, against 4 to 6 ms as base64 in the same run.
+- **The rate limit binding is loose.** One steady connection was first refused after 120 calls; 300 calls over 10 parallel connections all passed.
+- **`ETag`:** Cloudflare turns `"18"` into `W/"18"` when it compresses the reply.
+- **Not tested:** what a client receives when the daily request or database quota is used up.
 
 ## 10. Development environment
 
@@ -538,7 +558,7 @@ Nothing else is needed. Docker and a separate database are not.
 
 ### 10.2 First run
 
-These commands work once the project skeleton exists (the set-up step of section 14.1).
+Installing, migrating, running and testing work now. `.dev.vars` is needed from step S1, and `npm run invite` comes with step S2.
 
 ```powershell
 git clone https://github.com/tuangatech/desknotes-server.git
@@ -586,15 +606,18 @@ The scripts **(proposed)**:
 "scripts": {
   "dev": "wrangler dev --port 8099 --infer-origin-from-routes=false --test-scheduled",
   "test": "vitest run",
-  "typecheck": "tsc --noEmit",
+  "types": "wrangler types",
+  "typecheck": "wrangler types && tsc --noEmit",
   "migrate:local": "wrangler d1 migrations apply desknotes --local",
   "invite": "node scripts/invite.mjs"
 }
 ```
 
+`invite` comes with step S2. `wrangler types` writes `worker-configuration.d.ts`, the types of the bindings and the runtime, from `wrangler.jsonc`.
+
 `--infer-origin-from-routes=false` matters. By default, local development shows the Worker the address of the first configured route instead of `127.0.0.1:8099`, and the `Origin` check of section 8 would then refuse every form.
 
-Ignored by git: `node_modules/`, `.wrangler/`, `.dev.vars`, `wrangler.local.jsonc` (section 11.3).
+Ignored by git: `node_modules/`, `.wrangler/`, `.dev.vars`, `wrangler.local.jsonc` (section 11.3), `worker-configuration.d.ts`.
 
 ### 10.4 What local development does not show
 
@@ -661,7 +684,7 @@ The server has **its own account, `DeskNotes-Server`**, under the same login as 
 
 | When | Address | Do |
 |---|---|---|
-| Building and testing (phases A to C) | `127.0.0.1`, then the free `workers.dev` address | Pick the account's `workers.dev` subdomain once, when the dashboard or first deploy asks |
+| Building and testing (phases A to C) | `127.0.0.1`, then the free `workers.dev` address | The account has a `workers.dev` subdomain since step S0: a deploy run without a terminal registers one unasked. It can be changed in the dashboard |
 | Before version 1.0 (step S6), and before anyone's app points at the server | Your own domain | Buy it and attach it |
 
 The domain must come first because the app stores the server address: moving later breaks every user's setup (spec section 16).
@@ -695,7 +718,7 @@ Save the note key in your password manager before you set it: Cloudflare will no
 
 For staging, add `--env staging` to the first five, with `desknotes-staging` as the database name. Each environment gets its own `SESSION_SECRET` and `NOTE_KEY_1`.
 
-The committed `wrangler.jsonc`:
+`wrangler.jsonc` as it will be at version 1.0 (the cron trigger is added with the daily job, in step S5):
 
 ```jsonc
 {
@@ -707,14 +730,14 @@ The committed `wrangler.jsonc`:
   "routes": [{ "pattern": "<domain>", "custom_domain": true }],
   "assets": { "directory": "./public" },
   "observability": { "enabled": true, "logs": { "invocation_logs": false } },
-  "d1_databases": [{ "binding": "DB", "database_name": "desknotes", "database_id": "<yours>" }],
+  "d1_databases": [{ "binding": "DB", "database_name": "desknotes", "database_id": "local" }],
   "ratelimits": [{ "name": "LIMIT", "namespace_id": "1001", "simple": { "limit": 120, "period": 60 } }],
   "triggers": { "crons": ["0 3 * * *"] },
   "env": {
     "staging": {
       "routes": [],
       "workers_dev": true,
-      "d1_databases": [{ "binding": "DB", "database_name": "desknotes-staging", "database_id": "<yours>" }],
+      "d1_databases": [{ "binding": "DB", "database_name": "desknotes-staging", "database_id": "local-staging" }],
       "ratelimits": [{ "name": "LIMIT", "namespace_id": "1002", "simple": { "limit": 120, "period": 60 } }]
     }
   }
@@ -760,7 +783,7 @@ One Cron Trigger at 03:00 UTC, all of it SQL so that it fits the CPU limit: note
 | Failure | What users see | What to do |
 |---|---|---|
 | D1 errors or outage | `503`; computers keep their text and retry | Check Cloudflare's status page |
-| Daily request quota used up | Cloudflare's error page until 00:00 UTC | Find the source in analytics, suspend it, add a rate limiting rule. Refused requests still count |
+| Daily request quota used up | Cloudflare's error page (`Error 1027`) until 00:00 UTC | Find the source in analytics, suspend it, add a rate limiting rule. Refused requests still count |
 | Daily row write limit | Saves fail with `503`; reading works | Lower `max_writes_day` |
 | Bad deploy | Errors after a release | `wrangler rollback` |
 | Bad migration | Wrong or missing data | Restore to the bookmark from 11.4 |
@@ -810,20 +833,21 @@ Version 1.0 is the server and its web pages. The app's repository is started aft
 
 - [x] **You:** create the Cloudflare account `DeskNotes-Server`.
 - [x] **You:** turn on a second factor for the login (section 8.2).
-- [ ] **You:** run `npx wrangler login`.
-- [ ] Project skeleton: `package.json`, TypeScript (strict), Wrangler, Vitest, `wrangler.jsonc`, `.gitignore`, the folders of section 3.2.
-- [ ] `/health`, one empty migration, one test.
+- [x] **You:** run `npx wrangler login`.
+- [x] Project skeleton: `package.json`, TypeScript (strict), Wrangler, Vitest, `wrangler.jsonc`, `.gitignore`, the folders of section 3.2.
+- [x] `/health`, one empty migration, one test.
 - [ ] GitHub Actions: type check and tests on each push and pull request; Dependabot on.
 
 Done when: `npm run dev` answers `/health`, and CI is green.
 
 **S0: try the platform.** Throw-away code on a deployed free Worker.
 
-- [ ] Save and read a 100 000-character note, encrypted as in section 8.5; read the CPU time in the dashboard.
-- [ ] What `request.cf` holds on a deployed Worker.
-- [ ] The app's `ETag` round trip, and the reply when a D1 or request limit is hit.
-- [ ] The rate limit binding.
-- [ ] A form post under the headers of section 8.
+- [x] Save and read a 100 000-character note, encrypted as in section 8.5; CPU time (section 9.1).
+- [x] What `request.cf` holds on a deployed Worker.
+- [x] The app's `ETag` round trip.
+- [ ] The reply when a D1 or request limit is hit: not tested, it needs the day's quota used up.
+- [x] The rate limit binding.
+- [x] A form post under the headers of section 8 (in a browser, on the local server).
 
 Done when: CPU stays within 10 ms, or the design is changed, and nothing surprises the app's status handling (it reads `429` as a wait).
 
@@ -897,7 +921,7 @@ After 1.0, in a new public repository: made as in spec section 20.3, with the ch
 | Risk | Effect | How it is handled |
 |---|---|---|
 | The app is built after the server | A mismatch shows late | The contract script; keep API changes additive |
-| 10 ms CPU is too little for the largest note or page | Requests fail | Measured first, in S0; lower `max_note_chars` or pay for the plan |
+| 10 ms CPU is too little for the largest note | Requests fail | Measured (section 9.1): fine at 20 000 characters, not at 100 000. Do not raise `max_note_chars` far without measuring, or pay for the plan |
 | 500 writes a day is too few for a heavy user | Saving stops until the next day; the text stays on the computer | Watch the refusals; an admin raises the limit |
 | One public address and a shared quota | Anyone can stop the service for a day | Accepted; see [spec section 12](01-server-specs.md#12-security-and-privacy) |
 | The note key is lost | Every note and backup is unreadable, for good | A copy in the password manager before the first real note; try it in the restore drill |
