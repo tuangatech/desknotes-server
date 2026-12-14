@@ -468,7 +468,7 @@ The server encrypts note text before it reaches D1, and decrypts it after readin
 | When it fails | A missing or wrong key, or damaged data, is a `503`. Nothing is shown as empty and nothing is overwritten |
 
 - **Losing the key loses every note and backup.** Cloudflare does not show a secret again, so the key goes into the owner's password manager before the first real note.
-- **Replacing the key:** add `NOTE_KEY_2`. The Worker writes with the highest number and reads with whichever the bytes carry. A job re-encrypts the old rows, then the old secret is removed. Keep the old key in the password manager for as long as Time Travel can bring those rows back (7 days).
+- **Replacing the key:** add `NOTE_KEY_2`. The Worker writes with the highest number and reads with whichever the bytes carry. A job re-encrypts the old rows, then the old secret is removed. Keep the old key in the password manager for as long as Time Travel can bring those rows back (7 days on the free plan, 30 on the paid one).
 - **It protects against** a copy of the database getting out: an export, a look in the D1 console, a stolen API token that reaches only D1, a query gone wrong.
 - **It does not protect against** whoever controls the Cloudflare account, who can deploy code that uses the key. It is not end-to-end encryption.
 
@@ -530,7 +530,7 @@ Assumed for each account: another device in use for 2 hours a day, and about 450
 - **Heaviest read.** The size pruning reads all of an account's backups. It runs only when a backup is added.
 - **Storage ceiling.** If every account filled its limits (7 MB), 50 accounts would use 350 MB.
 - **Levers without a new app release:** raise `poll_busy_seconds`, then `poll_quiet_seconds`; lower `max_writes_day` or `max_accounts`.
-- **Move to Workers Paid** ($5 a month; 10 million requests a month, 10 GB database) when requests stay near the limit after those, CPU errors appear, or the database passes 350 MB.
+- **Move to Workers Paid** (9.2) when requests or rows written stay near the limit after those, CPU errors appear, or the database passes 350 MB.
 
 ### 9.1 Measured in step S0
 
@@ -551,6 +551,29 @@ A throw-away Worker on the free plan, with encrypted text stored as base64 (sect
 - **The rate limit binding is loose.** One steady connection was first refused after 120 calls; 300 calls over 10 parallel connections all passed.
 - **`ETag`:** Cloudflare turns `"18"` into `W/"18"` when it compresses the reply.
 - **Not tested:** what a client receives when the daily request or database quota is used up.
+
+### 9.2 The paid plan
+
+**Workers Paid** is at least $5 a month for one account and includes D1. Figures as read on 2026-12-14 from Cloudflare's pages for [Workers](https://developers.cloudflare.com/workers/platform/pricing/), [D1](https://developers.cloudflare.com/d1/platform/pricing/) and [D1 limits](https://developers.cloudflare.com/d1/platform/limits/).
+
+| | Free | Paid: included | Paid: beyond that |
+|---|---|---|---|
+| Worker requests | 100 000 a day | 10 million a month | $0.30 a million |
+| CPU time | 10 ms a request | 30 million ms a month; a request may take 30 s by default | $0.02 a million ms |
+| D1 rows written | 100 000 a day | 50 million a month | $1.00 a million |
+| D1 rows read | 5 million a day | 25 billion a month | $0.001 a million |
+| D1 storage | 500 MB a database, 5 GB in all | 5 GB; at most 10 GB a database | $0.75 a GB a month |
+| Time Travel | 7 days | 30 days | |
+
+**Expected bill: $5.** By estimate, 50 accounts using all 1 000 writes every day would make 3 to 4 million requests and write up to 9 million rows a month, both within what is included. CPU time stops being a concern, large notes included (9.1).
+
+**Before upgrading**
+
+1. **The deletion promise changes.** Removed data stays 30 days in Time Travel, not 7, so "every copy is gone within 3 weeks" becomes "within 7 weeks" ([spec 4.3](01-server-specs.md#43-states)). The privacy page changes first.
+2. **A flood costs money** instead of stopping the service. Set a billing email alert. Cloudflare also has a [spending limit](https://developers.cloudflare.com/workers/platform/spend-management/), which on being reached blocks every Worker on the account.
+3. **The dashboard's size warning** is set for 500 MB ([spec 10.1](01-server-specs.md#101-dashboard)); raise it.
+
+The owner buys it in the dashboard, with `DeskNotes-Server` selected: plans are per account. No code changes.
 
 ## 10. Development environment
 
@@ -809,7 +832,7 @@ One Cron Trigger at 03:00 UTC, all of it SQL so that it fits the CPU limit: note
 | Daily row write limit | Saves fail with `503`; reading works | Lower `max_writes_day` |
 | Bad deploy | Errors after a release | `wrangler rollback` |
 | Bad migration | Wrong or missing data | Restore to the bookmark from 11.4 |
-| Daily job stops | Removed data lingers, breaking the 3-week promise | `/admin` shows its age; fix the trigger |
+| Daily job stops | Removed data lingers, breaking the deletion promise | `/admin` shows its age; fix the trigger |
 | `SESSION_SECRET` leaks | Cookies could be forged | Replace it; everyone signs in again |
 | Wrong or missing note key | Reading and saving answer `503`; computers keep their text | Set the right secret again from the password manager |
 

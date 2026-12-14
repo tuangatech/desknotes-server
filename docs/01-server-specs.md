@@ -130,7 +130,7 @@ A refused token answers `401`, so the app stops asking and keeps any unsent text
 
 Cancelling a delete returns the account to what it was: one that was suspended stays suspended, and only an admin's **Reactivate** lifts that. So the suspension and who asked for the delete are stored apart from the state (section 5).
 
-Removal takes the account's notes, backups and tokens. It leaves D1's restore history 7 days later, so **every copy is gone within 3 weeks** of the request. The privacy policy says this.
+Removal takes the account's notes, backups and tokens. It leaves D1's restore history 7 days later, so **every copy is gone within 3 weeks** of the request. On Workers Paid that history is 30 days, and the figure is 7 weeks. The privacy policy states the figure for the plan in use, and is changed before an upgrade.
 
 ### 4.4 Limits per account
 
@@ -512,11 +512,11 @@ The measures behind these are in the [design, section 8](02-design.md#8-security
 | Layer | Covers | Kept |
 |---|---|---|
 | `backups` table | One user's overwritten or wiped text; restored by the user | Section 7.4 |
-| D1 Time Travel (built in) | The whole database | 7 days on the free plan |
+| D1 Time Travel (built in) | The whole database | 7 days on the free plan, 30 on Workers Paid |
 
 Note text in both is encrypted with the server's note key: without that key neither can be read.
 
-Version 1.0 keeps no other copy. If the database is deleted, or damage goes unnoticed for more than 7 days, the only other copies are what people saved with **Download my data**. The terms say so.
+Version 1.0 keeps no other copy. If the database is deleted, or damage goes unnoticed for longer than Time Travel reaches back, the only other copies are what people saved with **Download my data**. The terms say so.
 
 **Removed automatically, once a day:** accounts past their deletion date; notes deleted over `deleted_days` ago; backups past the age rule; accounts with no note text that have not been seen for 90 days; old `presence` rows (over a day); expired invitations.
 
@@ -528,7 +528,7 @@ See the [design, section 11](02-design.md#11-deployment).
 
 ## 14. Free plan budget
 
-The free plan is enough for 50 accounts in ordinary use, by estimate. It is not if many of them use all their daily writes. Figures and what to do near a limit: [design, section 9](02-design.md#9-capacity-and-cost).
+The free plan is enough for 50 accounts in ordinary use, by estimate. It is not if many of them use all their daily writes. Figures and what to do near a limit: [design, section 9](02-design.md#9-capacity-and-cost). If use outgrows it, Workers Paid starts at $5 a month ([design, section 9.2](02-design.md#92-the-paid-plan)).
 
 ## 15. Running it alone, with little money
 
@@ -668,3 +668,4 @@ The user clicks **Sign in with browser**, signs in with Google and presses **All
 | 3 | Are these limits right (20 000 characters a note, 20 backups, deleted notes for 7 days)? The owner set 7 notes, 1 000 writes a day and 50 accounts on 2026-12-14 | Yes |
 | 4 | Are the app's identifier and keychain names (2.4) right? | Yes |
 | 5 | A save of 100 000 characters is over the free plan's CPU limit at times ([design, section 9.1](02-design.md#91-measured-in-step-s0)). Lower the top of the `max_note_chars` range to 50 000? | Kept at 100 000; the default is 20 000 |
+| 6 | Promise deletion within 7 weeks from the start, so that moving to Workers Paid changes nothing for users? | No: 3 weeks while on the free plan |
