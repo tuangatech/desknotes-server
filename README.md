@@ -11,7 +11,7 @@ A free, invite-only note service that keeps a few small plain-text notes in step
 - Sync between computers and the web page. The last save wins, and replaced text is kept as a backup.
 - Admin pages for invitations, account management and limits. They never show the text of a note.
 
-Notes are **not** end-to-end encrypted: whoever runs the server, and Cloudflare, can read them.
+Note text is encrypted in the database, but notes are **not** end-to-end encrypted: whoever runs the server, and Cloudflare, can read them.
 
 The limits for free accounts are in [section 5.4 of the spec](docs/01-server-specs.md#54-limits-per-account).
 

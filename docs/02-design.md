@@ -28,6 +28,8 @@ The [spec](01-server-specs.md) says what the server does. This document says how
 | Random opaque tokens, stored as SHA-256 | Revocable at once | JWTs: hard to revoke, nothing gained with one server |
 | Server-rendered pages with a little script | Small, fast on a phone, escaping in one place | A single-page app: more code for three screens |
 | SQL by hand, no ORM | The concurrency rules depend on exact statements | ORM: hides what runs, adds CPU time |
+| Note text and titles encrypted in the database, with a key held as a Worker secret | A copy of the database alone shows no notes | Plain text: a leaked copy is readable. End-to-end: the web page and a lost key would need a different design |
+| Location from Cloudflare's `request.cf` | Free, no extra call, and no IP address goes to anyone else | An IP location service: sends users' addresses to a third party, adds time and a limit |
 
 ## 3. Architecture
 
@@ -52,7 +54,7 @@ flowchart LR
             job["Daily job"]
         end
         rl[("Rate limit<br/>binding")]
-        d1[("D1 (SQLite)<br/>accounts, tokens, notes,<br/>backups, settings")]
+        d1[("D1 (SQLite)<br/>accounts, tokens, settings,<br/>notes and backups (encrypted)")]
         cron["Cron Trigger<br/>03:00 UTC"]
     end
 
@@ -80,6 +82,8 @@ flowchart LR
 | Runtime | Cloudflare Workers, TypeScript (strict) | Everything that runs |
 | Routing and HTML | Hono **(proposed)**, with its escaping templates | The only runtime dependency |
 | Database | D1, plain SQL, Wrangler migrations | All state |
+| Encryption | Web Crypto, AES-256-GCM | Note text and titles, before they reach D1 (section 8.5) |
+| Location | `request.cf` | Country, region and city of each request (section 4.4) |
 | Static files | Workers static assets | Served without running the Worker, and not counted as requests |
 | Rate limit | Workers rate limiting binding | 120 a minute per account; by IP address before signing in. Approximate: it counts per Cloudflare location |
 | Jobs | One Cron Trigger | The daily clean-up |
@@ -101,7 +105,7 @@ desknotes-server/
 │   ├── admin/
 │   ├── jobs/         daily clean-up
 │   ├── notes/        saving and pruning rules: no Cloudflare or Hono imports
-│   └── db/           all SQL
+│   └── db/           all SQL, and the encryption of note text
 ├── public/           styles, list.js, focus.js, icons, manifest, _headers
 ├── tests/
 └── docs/
@@ -162,6 +166,17 @@ DELETE FROM invites WHERE code_hash = ?1 AND expires_at > datetime('now') RETURN
 
 No row returned means the link was used, replaced or expired, and nothing changed. The same path serves **New link** for a lost key.
 
+### 4.4 Where users are
+
+Cloudflare works out where each request comes from and puts it on `request.cf`, on every plan ([Cloudflare's page](https://developers.cloudflare.com/workers/runtime-apis/request/)). So there is no location service to call, no IP address is sent to anyone else, and the server stores none.
+
+- **Kept:** country (two letters), region and city. Not latitude, longitude or postal code. Any of them can be missing.
+- **In the log:** on the line of each request (section 8.3).
+- **On the account:** the location of its latest request, written together with `last_seen_at`, at most hourly, so it costs no extra row write. The latest one only, no history.
+- **Shown to:** admins, as counts by country and region and per account. It is part of the user's export, and the privacy page says that it is kept.
+
+It is where the network connection comes out: a VPN or a mobile network can put someone somewhere else.
+
 ## 5. Data model
 
 `migrations/0001_init.sql`:
@@ -180,6 +195,9 @@ CREATE TABLE accounts (
     writes_day        TEXT,                           -- the UTC day that writes_today counts
     session_version   INTEGER NOT NULL DEFAULT 1,     -- +1 signs out everywhere
     terms_accepted_at TEXT,                           -- NULL while invited
+    country           TEXT,                           -- where the latest request came from (4.4)
+    region            TEXT,
+    city              TEXT,
     created_at        TEXT    NOT NULL DEFAULT (datetime('now')),
     last_seen_at      TEXT    NOT NULL DEFAULT (datetime('now'))   -- written at most hourly
 );
@@ -213,14 +231,15 @@ CREATE TABLE presence (                               -- who was in use lately, 
 CREATE TABLE notes (
     account_id TEXT    NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
     uid        TEXT    NOT NULL,                      -- [a-z0-9-]{1,36}; chosen by the client
-    content    TEXT    NOT NULL DEFAULT '',           -- LF line endings
-    title      TEXT    NOT NULL DEFAULT '',           -- from content at each save: the list never reads content
+    content    BLOB    NOT NULL DEFAULT x'',          -- the text, LF line endings, encrypted (8.5)
+    title      BLOB    NOT NULL DEFAULT x'',          -- encrypted; set at each save, so the list never reads content
+    chars      INTEGER NOT NULL DEFAULT 0,            -- characters in the text: SQL cannot read it
     version    INTEGER NOT NULL DEFAULT 1,            -- +1 on every change of the text
     device     TEXT,                                  -- label of who saved: 'mac', 'windows', 'web'
     color      TEXT,                                  -- NULL until one is picked
     kind       TEXT    NOT NULL DEFAULT 'note' CHECK (kind IN ('note', 'focus')),
     deleted_at TEXT,                                  -- NULL: not deleted
-    size       INTEGER GENERATED ALWAYS AS (length(CAST(content AS BLOB))) STORED,
+    size       INTEGER GENERATED ALWAYS AS (length(content)) STORED,  -- stored bytes
     created_at TEXT    NOT NULL DEFAULT (datetime('now')),
     updated_at TEXT    NOT NULL DEFAULT (datetime('now')),         -- when the text was saved
     PRIMARY KEY (account_id, uid)
@@ -230,10 +249,12 @@ CREATE TABLE backups (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     account_id  TEXT    NOT NULL,
     note_uid    TEXT    NOT NULL,
-    content     TEXT    NOT NULL,
+    content     BLOB    NOT NULL,                     -- encrypted, copied from the note
+    title       BLOB    NOT NULL,                     -- likewise: the backup list shows it
+    chars       INTEGER NOT NULL,
     version     INTEGER NOT NULL,                     -- the version that text had
     device      TEXT,
-    size        INTEGER GENERATED ALWAYS AS (length(CAST(content AS BLOB))) STORED,
+    size        INTEGER GENERATED ALWAYS AS (length(content)) STORED,
     saved_at    TEXT    NOT NULL,                     -- when that text was saved
     replaced_at TEXT    NOT NULL DEFAULT (datetime('now')),
     FOREIGN KEY (account_id, note_uid) REFERENCES notes (account_id, uid) ON DELETE CASCADE
@@ -252,6 +273,7 @@ CREATE TABLE admin_log (
 ```
 
 - Every main query is served by a key or an index: token by hash, account by key hash, notes by `(account_id, uid)`, backups by `(account_id, note_uid)`.
+- `content` and `title` hold encrypted bytes, so SQL can copy them but not read them. That is why `chars` is stored. `size` counts stored bytes, 29 more than the text.
 - Deleting an account row removes everything it owns through the cascades. `admin_log` has no foreign key on purpose, so the record stays.
 - Migrations are additive, so an older Worker keeps running on a newer database.
 - A new state cannot be added to the check on `status` without rebuilding the table, which is risky with the cascades. A later state, such as deactivated, gets its own column, as `suspended_at` has.
@@ -269,6 +291,7 @@ save(account, uid, content, base_version, device, kind), at most 3 tries:
     check the storage limit if the text grows
     if no row:
         blank text: 404 if base_version > 0, else {version: 0}
+        encrypt content and title
         DB.batch([
             INSERT INTO notes (…) SELECT … WHERE (SELECT COUNT(*) FROM notes
                    WHERE account_id = ? AND deleted_at IS NULL) < max_notes
@@ -278,12 +301,14 @@ save(account, uid, content, base_version, device, kind), at most 3 tries:
         ])
         stored: done.  At either count: 409.  Otherwise another request made it: try again
     else:
-        same text: return the current version
-        keep = worth_keeping(cur, content, base_version != cur.version)     -- spec 8.1
+        old = decrypt(cur.content)                  -- a failure is a 503, nothing written
+        content equals old: return the current version
+        keep = worth_keeping(cur, old, content, base_version != cur.version)     -- spec 8.1
+        encrypt content and title
         DB.batch([                                  -- one transaction
             if keep: INSERT INTO backups (…) SELECT … FROM notes
                      WHERE account_id = ? AND uid = ? AND version = ?,
-            UPDATE notes SET content = ?, title = ?, version = version + 1, device = ?,
+            UPDATE notes SET content = ?, title = ?, chars = ?, version = version + 1, device = ?,
                    updated_at = datetime('now'), deleted_at = NULL
                    WHERE account_id = ? AND uid = ? AND version = ?,
             if keep: the pruning of 6.2,
@@ -361,8 +386,9 @@ Many people share one server and one database. Two things must hold: nobody reac
 | Anyone on the internet | Public pages, `/signin`, `/invite`, `/health` | Any note, any account page, the database |
 | A computer with a token | One account's notes: list, read, save, colour, delete | Backups, export, the account page, admin pages, other accounts |
 | A user signed in on the web | Everything of their own account | Other accounts |
-| An admin, on `/admin` | Accounts: email, state, counts, sizes. Invite, suspend, delete, settings | Note text and titles (but see 8.5) |
-| Whoever controls the Cloudflare account | **Everything, note text included** | Tokens and account keys, which are stored only as hashes |
+| An admin, on `/admin` | Accounts: email, state, location, counts, sizes. Invite, suspend, delete, settings | Note text and titles (but see 8.6) |
+| Someone with only a copy of the database | Email addresses, locations, counts, sizes, times | Note text and titles, which are encrypted; tokens and account keys |
+| Whoever controls the Cloudflare account | **Everything, note text included**, by deploying code that uses the key | Tokens and account keys, which are stored only as hashes |
 
 ### 8.2 Keeping people out of the database
 
@@ -375,10 +401,11 @@ A D1 database has no public address and no password to guess. There are two ways
 | Deploying | By hand from the owner's laptop. CI holds no Cloudflare credential |
 | The laptop | Disk encryption and a locked screen: `wrangler login` leaves a credential on it |
 | GitHub | Second factor on the login: the code there is what gets deployed |
+| The encryption key | A Worker secret. The only other copy is in the owner's password manager, never in the project folder or git |
 | Copies of data | No export of production is kept in the project folder or in git. Staging and local development hold test data only, with their own secrets |
 | Extra addresses | `preview_urls` off: preview addresses run old versions against the production database. `workers_dev` off once the domain is in use, so that nothing goes around the domain's rules |
 
-D1 encrypts data at rest and in transit ([Cloudflare's page](https://developers.cloudflare.com/d1/reference/data-security/)). That protects against someone reaching Cloudflare's disks or cables, not against someone signed in to the account.
+D1 encrypts data at rest and in transit ([Cloudflare's page](https://developers.cloudflare.com/d1/reference/data-security/)). That protects against someone reaching Cloudflare's disks or cables, not against someone signed in to the account. The server's own encryption of note text comes on top (section 8.5).
 
 ### 8.3 Keeping people out of the server
 
@@ -395,9 +422,9 @@ D1 encrypts data at rest and in transit ([Cloudflare's page](https://developers.
 
 **Headers.** `Content-Security-Policy: default-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'`, `Strict-Transport-Security`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin`. Not `no-referrer`: under it a browser sends `Origin: null` with a form post, which the `Origin` check refuses. Static files do not pass through the Worker, so their headers are set in `public/_headers`.
 
-**Secrets.** `wrangler secret put`; locally in `.dev.vars`, ignored by git. None in the repository.
+**Secrets.** `SESSION_SECRET`, `NOTE_KEY_1` and `ADMIN_EMAILS`, set with `wrangler secret put`; locally in `.dev.vars`, ignored by git. None in the repository.
 
-**Logs.** Cloudflare's automatic invocation logs are **turned off**: they record the full address and the request headers, the caller's IP address among them. The Worker writes its own line instead: route pattern, status, time and account id. Never a token, account key, invite code, cookie, IP address or note text.
+**Logs.** Cloudflare's automatic invocation logs are **turned off**: they record the full address and the request headers, the caller's IP address among them. The Worker writes its own line instead: route pattern, status, time, account id and location (country, region, city, section 4.4). Never a token, account key, invite code, cookie, IP address or note text. Cloudflare keeps logs at most 7 days, so the numbers about where users are come from the database.
 
 ### 8.4 Keeping one user away from another's notes
 
@@ -412,30 +439,51 @@ The risk is not a clever attack but one forgotten `WHERE`. So several layers eac
 
 In the clients, web drafts are stored under the account id and removed on signing out, and the app keeps the account id in every local file (spec section 19.3), so a shared computer does not mix two people's notes.
 
-### 8.5 What the owner can see
+### 8.5 Encryption of note text
 
-- **Notes are not end-to-end encrypted.** Whoever controls the Cloudflare account can read them with one query. The privacy page says so.
+The server encrypts note text before it reaches D1, and decrypts it after reading.
+
+| | How |
+|---|---|
+| What | The text and the title of every note and backup. The rest stays readable, because the server queries it: email addresses, locations, colours, character counts, sizes and times |
+| Cipher | AES-256-GCM through Web Crypto, which is built into Workers. A new random 12-byte IV every time |
+| Stored as | 1 byte with the key number, the IV, then the ciphertext with its 16-byte tag. Empty text is stored as nothing |
+| Tied to its owner | The account id, the note uid and the field (`text` or `title`) are authenticated with it. The account id used to decrypt is the one from the credential, so bytes read from another account by mistake do not decrypt. A note and its backups use the same field name, so SQL can copy one into the other |
+| Key | `NOTE_KEY_1`: 32 random bytes, a Worker secret. Staging and local development have their own |
+| When it fails | A missing or wrong key, or damaged bytes, is a `503`. Nothing is shown as empty and nothing is overwritten |
+
+- **Losing the key loses every note and backup.** Cloudflare does not show a secret again, so the key goes into the owner's password manager before the first real note.
+- **Replacing the key:** add `NOTE_KEY_2`. The Worker writes with the highest number and reads with whichever the bytes carry. A job re-encrypts the old rows, then the old secret is removed. Keep the old key in the password manager for as long as Time Travel can bring those rows back (7 days).
+- **It protects against** a copy of the database getting out: an export, a look in the D1 console, a stolen API token that reaches only D1, a query gone wrong.
+- **It does not protect against** whoever controls the Cloudflare account, who can deploy code that uses the key. It is not end-to-end encryption.
+
+D1 gives a `BLOB` back as a JavaScript array ([Cloudflare's page](https://developers.cloudflare.com/d1/worker-api/)), to be turned into bytes before decrypting. What that and the cipher cost in CPU time is measured in step S0.
+
+### 8.6 What the owner can see
+
+- **Notes are not end-to-end encrypted.** They are encrypted in the database, but whoever controls the Cloudflare account can still read them with code that uses the key. The privacy page says so.
 - **An admin can take over an account** by issuing **New link** and opening it. It is not silent: the user is signed out everywhere on the web and their key stops working, and the admin log records it. **(proposed)** The account page also shows when the key was last replaced by a link.
 - **(proposed)** Admin pages ask for a sign-in less than 12 hours old, so a long-lived session on an old device is not an admin session.
 
-Encrypting note text in the database with a key held as a Worker secret is **not** in version 1.0 **(proposed)**. It would protect a leaked copy of the database, but not against someone who controls the account, because they can deploy code that uses the key.
-
-### 8.6 If something goes wrong
+### 8.7 If something goes wrong
 
 | Event | Do |
 |---|---|
 | A user's token or key leaks | Revoke the token or send a new link; check their backups |
 | `SESSION_SECRET` leaks | Replace it: every web session ends |
-| The Cloudflare login is compromised | Change the password and second factor, end other sessions, revoke API tokens, check members and deployed versions, replace `SESSION_SECRET`, tell the users |
+| `NOTE_KEY_1` leaks | It opens only a copy of the database. Add the next key, re-encrypt, remove the old one |
+| The note key is lost | Nothing brings the text back. Users have only what is on their computers and in their downloads |
+| The Cloudflare login is compromised | Change the password and second factor, end other sessions, revoke API tokens, check members and deployed versions, replace `SESSION_SECRET` and the note key, tell the users |
 | A bug showed one user another's notes | Take the route down (`wrangler rollback`), find who was affected in the logs, tell them, add the test |
 
-### 8.7 Checked before version 1.0
+### 8.8 Checked before version 1.0
 
 - [ ] Second factor and offline backup codes on Cloudflare, GitHub and the mailbox.
 - [ ] `preview_urls` and `workers_dev` off in production; invocation logs off.
 - [ ] The two-account test covers every route.
 - [ ] No secret, account id or database id in git history.
-- [ ] The privacy page says what 8.5 says.
+- [ ] The note key is in the password manager; an export of the database shows no note text or title.
+- [ ] The privacy page says what 8.6 says, and what location is kept.
 
 What is not protected is listed in [spec section 12](01-server-specs.md#12-security-and-privacy).
 
@@ -502,6 +550,7 @@ Create `.dev.vars` in the project folder, with your own values. Git ignores it.
 
 ```
 SESSION_SECRET=<a long random string>
+NOTE_KEY_1=<32 random bytes in base64url>
 ADMIN_EMAILS=admin@example.com
 ```
 
@@ -509,7 +558,7 @@ ADMIN_EMAILS=admin@example.com
 node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"
 ```
 
-prints a suitable secret. Then make the database, make yourself an account and start:
+prints a suitable value: run it once for each of the two. Then make the database, make yourself an account and start:
 
 ```powershell
 npm run migrate:local
@@ -553,6 +602,7 @@ Ignored by git: `node_modules/`, `.wrangler/`, `.dev.vars`, `wrangler.local.json
 |---|---|
 | CPU time and the free plan's limits | A deployed Worker (step S0) |
 | The rate limit binding: it counts per Cloudflare location, and its documentation does not say what happens locally | Deployed |
+| Location: a request from your own computer has no real one | Staging |
 | A phone: `127.0.0.1` on a phone is the phone itself | The staging address, which has HTTPS |
 | Secure cookies: browsers differ on plain `http`. If yours does not keep `__Host-session` on `127.0.0.1`, start with `--local-protocol https` | Try in step S2 |
 
@@ -635,12 +685,15 @@ npx wrangler d1 create desknotes-staging
 ```powershell
 npx wrangler d1 migrations apply desknotes --remote -c wrangler.local.jsonc
 npx wrangler secret put SESSION_SECRET -c wrangler.local.jsonc
+npx wrangler secret put NOTE_KEY_1 -c wrangler.local.jsonc
 npx wrangler secret put ADMIN_EMAILS -c wrangler.local.jsonc
 npx wrangler deploy -c wrangler.local.jsonc
 npm run invite -- you@example.com
 ```
 
-For staging, add `--env staging` to the first four, with `desknotes-staging` as the database name. Each environment gets its own `SESSION_SECRET`.
+Save the note key in your password manager before you set it: Cloudflare will not show it again.
+
+For staging, add `--env staging` to the first five, with `desknotes-staging` as the database name. Each environment gets its own `SESSION_SECRET` and `NOTE_KEY_1`.
 
 The committed `wrangler.jsonc`:
 
@@ -691,7 +744,7 @@ One Cron Trigger at 03:00 UTC, all of it SQL so that it fits the CPU limit: note
 
 ### 12.2 Restore
 
-`wrangler d1 time-travel restore desknotes --timestamp=<time>` (or `--bookmark=`). It rewinds **every account**, so it is only for damage to everyone's data; one user's lost text is restored from their backups. Writes made after that point are gone. Clients still hold their local copies, but send only text that was not yet saved. The drill is run once on staging before release (step S5).
+`wrangler d1 time-travel restore desknotes --timestamp=<time>` (or `--bookmark=`). It rewinds **every account**, so it is only for damage to everyone's data; one user's lost text is restored from their backups. Writes made after that point are gone. The restored text is still encrypted, so the key of that time is needed. Clients still hold their local copies, but send only text that was not yet saved. The drill is run once on staging before release (step S5).
 
 ### 12.3 Watching it
 
@@ -699,8 +752,8 @@ One Cron Trigger at 03:00 UTC, all of it SQL so that it fits the CPU limit: note
 |---|---|
 | Is it up | An uptime checker on `/health`, which runs one trivial query |
 | Requests, errors, CPU time | Cloudflare's dashboard, weekly at first |
-| Database size, accounts, last daily job | `/admin` |
-| What happened to one request | Workers Logs: the Worker's own line with route, status, time and account id (section 8.3) |
+| Database size, accounts and where they are, last daily job | `/admin` |
+| What happened to one request | Workers Logs: the Worker's own line with route, status, time, account id and location (section 8.3) |
 
 ### 12.4 When things fail
 
@@ -713,6 +766,7 @@ One Cron Trigger at 03:00 UTC, all of it SQL so that it fits the CPU limit: note
 | Bad migration | Wrong or missing data | Restore to the bookmark from 11.4 |
 | Daily job stops | Removed data lingers, breaking the 3-week promise | `/admin` shows its age; fix the trigger |
 | `SESSION_SECRET` leaks | Cookies could be forged | Replace it; everyone signs in again |
+| Wrong or missing note key | Reading and saving answer `503`; computers keep their text | Set the right secret again from the password manager |
 
 ## 13. Testing
 
@@ -728,6 +782,8 @@ Domain rules are tested as plain functions. Everything with SQL or HTTP runs in 
 | History and pruning | every rule of spec 8.1 and its opposite; count, size and age; a flood of saves keeps each day's protected backup; newest never removed |
 | Concurrency | parallel saves to one note keep every replaced text; parallel creates never exceed either note count |
 | Security | every route without a credential; no token or key shown a second time; `Origin` check; a `DELETE` with a token and no content type works; hostile text is escaped; admin routes for a non-admin; headers on static files |
+| Encryption | stored notes, titles and backups never hold the text; the same text twice gives different bytes; bytes moved to another account or note do not decrypt; a wrong or missing key is `503` and changes nothing; empty text; two key numbers side by side |
+| Location | written at most hourly; missing fields; no IP address in any table or log line |
 | Export | every note, deleted ones and backups included; works when suspended; refuses a token |
 | Polling | alone: 300; another client active: 30; its own activity never makes it busy; 10 minutes later: 300 again; header on `304`; no `X-Client`: 30; many made-up client ids stay within 20 rows |
 | Settings | bounds on the server; a change alters the list `ETag` |
@@ -753,7 +809,8 @@ Version 1.0 is the server and its web pages. The app's repository is started aft
 **Set-up**
 
 - [x] **You:** create the Cloudflare account `DeskNotes-Server`.
-- [ ] **You:** turn on a second factor for the login (section 8.2), then run `npx wrangler login`.
+- [x] **You:** turn on a second factor for the login (section 8.2).
+- [ ] **You:** run `npx wrangler login`.
 - [ ] Project skeleton: `package.json`, TypeScript (strict), Wrangler, Vitest, `wrangler.jsonc`, `.gitignore`, the folders of section 3.2.
 - [ ] `/health`, one empty migration, one test.
 - [ ] GitHub Actions: type check and tests on each push and pull request; Dependabot on.
@@ -762,7 +819,8 @@ Done when: `npm run dev` answers `/health`, and CI is green.
 
 **S0: try the platform.** Throw-away code on a deployed free Worker.
 
-- [ ] Save and read a 100 000-character note; read the CPU time in the dashboard.
+- [ ] Save and read a 100 000-character note, encrypted as in section 8.5; read the CPU time in the dashboard.
+- [ ] What `request.cf` holds on a deployed Worker.
 - [ ] The app's `ETag` round trip, and the reply when a D1 or request limit is hit.
 - [ ] The rate limit binding.
 - [ ] A form post under the headers of section 8.
@@ -775,11 +833,12 @@ Done when: CPU stays within 10 ms, or the design is changed, and nothing surpris
 
 - [ ] The schema of section 5 as the first real migration.
 - [ ] `notes/`: the rules for keeping and pruning backups, as pure functions.
+- [ ] Encryption of note text (section 8.5) in `db/`.
 - [ ] `db/` and `api/`: the calls of spec section 7, concurrency, limits, `ETag`, polling interval.
-- [ ] Middleware: size, token, rate limit, errors.
+- [ ] Middleware: size, token, rate limit, errors, the log line with location.
 - [ ] Test accounts made by a seed script.
 
-Done when: the save, limit, history, concurrency, polling and isolation tests pass.
+Done when: the save, limit, history, concurrency, polling, encryption and isolation tests pass.
 
 **S2: accounts**
 
@@ -803,7 +862,7 @@ Done when: the by-hand cases of section 13 pass.
 
 **S4: admin pages**
 
-- [ ] Dashboard, accounts, settings, log.
+- [ ] Dashboard (with accounts by country and region), accounts, settings, log.
 
 Done when: an admin can suspend an account, a changed interval is in the next reply's `X-Poll-Seconds`, and no admin page shows note text.
 
@@ -812,6 +871,7 @@ Done when: an admin can suspend an account, a changed interval is in the next re
 **S5: operations**
 
 - [ ] The daily job.
+- [ ] The job that re-encrypts with a new key (section 8.5).
 - [ ] Restore staging with Time Travel once, and correct section 12 with what happened.
 - [ ] An uptime check on `/health`.
 
@@ -822,7 +882,7 @@ Done when: staging is restored.
 - [ ] **You:** read and approve the privacy and terms pages; give the contact address.
 - [ ] **You:** buy the domain (section 11.2).
 - [ ] Domain attached; production set up as in section 11.3; check that the rate limiting rule stops requests before the Worker.
-- [ ] The security checks of section 8.7.
+- [ ] The security checks of section 8.8.
 - [ ] README: self-contained set-up, deploy, restore and security limits.
 - [ ] **You:** make the repository private.
 
@@ -840,4 +900,5 @@ After 1.0, in a new public repository: made as in spec section 20.3, with the ch
 | 10 ms CPU is too little for the largest note or page | Requests fail | Measured first, in S0; lower `max_note_chars` or pay for the plan |
 | 500 writes a day is too few for a heavy user | Saving stops until the next day; the text stays on the computer | Watch the refusals; an admin raises the limit |
 | One public address and a shared quota | Anyone can stop the service for a day | Accepted; see [spec section 12](01-server-specs.md#12-security-and-privacy) |
+| The note key is lost | Every note and backup is unreadable, for good | A copy in the password manager before the first real note; try it in the restore drill |
 | One operator, one copy of the data | A lost database is lost | Accepted for 1.0; users can download their data; weekly export comes later |

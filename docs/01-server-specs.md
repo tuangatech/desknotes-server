@@ -1,6 +1,6 @@
 # DeskNotes Server: Spec
 
-**Status:** draft, nothing built · **Owner:** Tuan · **Last updated:** 2026-12-13
+**Status:** draft, nothing built · **Owner:** Tuan · **Last updated:** 2026-12-14
 
 This is the server for **DeskNotes Community**, a free, multi-user note service run by the author on Cloudflare. It lives in two new repositories: this one for the server, private from version 1.0, and a public one for the desktop app (section 20). The author's own private setup stays as it is and is not migrated. This file is the only copy of the spec that is kept up to date.
 
@@ -147,6 +147,7 @@ The schema is in the [design, section 5](02-design.md#5-data-model). These rules
 - Every accepted account has a note `main` that cannot be deleted and is always of kind `note`. The app relies on this.
 - Times are UTC text, `YYYY-MM-DD HH:MM:SS`. The app reads this form.
 - A backup is never changed, only removed: by its owner, by pruning, or with its note.
+- Note text and titles are encrypted before they are stored ([design, section 8.5](02-design.md#85-encryption-of-note-text)). Re-encrypting with a new key is the one thing that rewrites a backup, and its text stays the same.
 
 ## 7. API
 
@@ -388,7 +389,7 @@ After the first sign-in, `/notes` shows a **Get started** panel with the three s
 | `POST /notes/{uid}/backups/delete-all` | Delete that note's backups |
 | `GET /backups/{id}`, `POST /backups/{id}/restore`, `/delete` | Read one backup; make it the note's text; delete it. Another account's id is `404` |
 | `GET /account` | computers with **Revoke**, **Make a token**, **New account key**, storage used, **Download my data**, **Sign out everywhere**, **Delete account** |
-| `GET /account/export` | What there is to download: the account and every note, deleted ones too, without text |
+| `GET /account/export` | What there is to download: the account (its location included) and every note, deleted ones too, without text |
 | `GET /account/export/notes/{uid}` | One note with its text |
 | `GET /account/export/notes/{uid}/backups?after=<id>` | That note's backups, 5 at a time |
 
@@ -404,7 +405,7 @@ Actions that destroy something ask for confirmation. Deleting the account asks t
 - On `pagehide` or a hidden tab, one `fetch(…, {keepalive: true})` (only for bodies under 60 KB).
 - A conflict shows a notice with a link to the backup.
 - A deleted note is read-only, with **Restore** and **Delete forever**. **Delete** sends unsent text first.
-- **Backups (N)**: time, device, character count and first line. Select a short `substr` and `length`, never whole notes.
+- **Backups (N)**: time, device, character count and first line. Each backup stores its count and its title, so the list never reads whole notes.
 
 **Typing helpers** (the same files the app uses)
 
@@ -437,7 +438,7 @@ Under `/admin`, for signed-in accounts whose email is in `ADMIN_EMAILS`. Everyon
 | Accounts (of `max_accounts`) | over 90% | raise the cap if the lines above allow it |
 | Last daily job | older than 2 days | check the Cron Trigger |
 
-**Numbers:** accounts (all, and by state), new in 7 and 30 days, active in 1, 7 and 30 days, computers connected (Windows and Mac), notes, Focus notes, storage used.
+**Numbers:** accounts (all, and by state), new in 7 and 30 days, active in 1, 7 and 30 days, computers connected (Windows and Mac), notes, Focus notes, storage used. Accounts by country and region.
 
 **Lists:** app versions in use; the 10 accounts using the most storage.
 
@@ -446,7 +447,7 @@ Requests, errors and CPU time are not shown here in version 1.0: the page links 
 ### 11.2 Accounts
 
 - **Invite:** an email address gives a one-time link (section 5.1), shown once, to copy.
-- **List:** email, created, last seen, state, notes, storage, computers. Search by email, filter by state, sort by last seen or storage.
+- **List:** email, location, created, last seen, state, notes, storage, computers. Search by email, filter by state, sort by last seen or storage.
 - **One account:** the same, plus its computers (name, system, app version, last use). Actions: **New link**, **Suspend**, **Reactivate**, **Revoke all tokens**, **Delete**. Each asks for confirmation and is logged.
 
 ### 11.3 Settings
@@ -476,19 +477,21 @@ The free plan limits can be changed here at any time and apply to every account.
 
 Lowering a limit never cuts a note's text or deletes a note that is not deleted: a long note can be shortened but not grown, and no note can be added over the count. Fewer backups or days take effect at the next save or daily job, and remove old copies for good.
 
-**Not settings:** the session secret and `ADMIN_EMAILS` are set with `wrangler`, never on a page. Tokens per account and requests a minute are fixed.
+**Not settings:** the session secret, the note key and `ADMIN_EMAILS` are set with `wrangler`, never on a page. Tokens per account and requests a minute are fixed.
 
 ## 12. Security and privacy
 
 - Each account reaches only its own notes.
-- The server stores one piece of personal data, the email address. No name, no photo, no IP address.
-- Logs never hold a token, account key, invite code, cookie or note text.
+- The server stores two pieces of personal data: the email address, and where the account's latest request came from (country, region and city). No name, no photo.
+- **No IP address is stored or logged.** Cloudflare works out the location from it, and the server keeps only that, also in its request log. The privacy page says so.
+- Note text and titles are encrypted in the database.
+- Logs never hold a token, account key, invite code, cookie, IP address or note text.
 
 The measures behind these are in the [design, section 8](02-design.md#8-security).
 
 **Not protected**, and said plainly on the privacy page:
 
-- Notes are not end-to-end encrypted. Whoever runs the server, and Cloudflare, can read them. Do not keep passwords in notes.
+- Notes are not end-to-end encrypted. They are stored encrypted, but whoever runs the server, and Cloudflare, can still read them. Do not keep passwords in notes.
 - The address is public. Anyone, including an account with a faulty client or a stolen token, can use up the free daily request quota, which stops the server until 00:00 UTC. A refused request still counts, so nothing in the Worker prevents this. A Cloudflare rate limiting rule on the domain may stop a sharp flood before it reaches the Worker (to check in step S6); on the free plan there is one rule, by IP address over 10 seconds, and it would not stop a slow, steady client.
 
 ## 13. Backups and recovery
@@ -497,6 +500,8 @@ The measures behind these are in the [design, section 8](02-design.md#8-security
 |---|---|---|
 | `backups` table | One user's overwritten or wiped text; restored by the user | Section 8.4 |
 | D1 Time Travel (built in) | The whole database | 7 days on the free plan |
+
+Note text in both is encrypted with the server's note key: without that key neither can be read.
 
 Version 1.0 keeps no other copy. If the database is deleted, or damage goes unnoticed for more than 7 days, the only other copies are what people saved with **Download my data**. The terms say so.
 
