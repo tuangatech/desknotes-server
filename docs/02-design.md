@@ -836,7 +836,7 @@ Version 1.0 is the server and its web pages. The app's repository is started aft
 - [x] **You:** run `npx wrangler login`.
 - [x] Project skeleton: `package.json`, TypeScript (strict), Wrangler, Vitest, `wrangler.jsonc`, `.gitignore`, the folders of section 3.2.
 - [x] `/health`, one empty migration, one test.
-- [ ] GitHub Actions: type check and tests on each push and pull request; Dependabot on.
+- [x] GitHub Actions: type check and tests on each push and pull request; Dependabot on.
 
 Done when: `npm run dev` answers `/health`, and CI is green.
 
