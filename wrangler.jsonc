@@ -12,11 +12,14 @@
   // Automatic invocation logs would record IP addresses.
   "observability": { "enabled": true, "logs": { "invocation_logs": false } },
   "d1_databases": [{ "binding": "DB", "database_name": "desknotes", "database_id": "local" }],
+  // Names the secrets for the types and for deploy. Locally they come from .dev.vars.
+  "secrets": { "required": ["NOTE_KEY_1"] },
   "ratelimits": [{ "name": "LIMIT", "namespace_id": "1001", "simple": { "limit": 120, "period": 60 } }],
   "env": {
     "staging": {
       "workers_dev": true,
       "d1_databases": [{ "binding": "DB", "database_name": "desknotes-staging", "database_id": "local-staging" }],
+      "secrets": { "required": ["NOTE_KEY_1"] },
       "ratelimits": [{ "name": "LIMIT", "namespace_id": "1002", "simple": { "limit": 120, "period": 60 } }]
     }
   }

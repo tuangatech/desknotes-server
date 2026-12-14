@@ -10,12 +10,16 @@
     "test": "vitest run",
     "types": "wrangler types",
     "typecheck": "wrangler types && tsc --noEmit",
-    "migrate:local": "wrangler d1 migrations apply desknotes --local"
+    "migrate:local": "wrangler d1 migrations apply desknotes --local",
+    "seed": "node scripts/seed.mjs"
   },
   "devDependencies": {
     "@cloudflare/vitest-plugin": "^1.11.3",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2",
     "wrangler": "^4.173.1"
+  },
+  "dependencies": {
+    "hono": "^5.0.3"
   }
 }

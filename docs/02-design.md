@@ -1,8 +1,8 @@
 # DeskNotes Server: Design
 
-**Status:** draft, project skeleton only · **Owner:** Tuan · **Last updated:** 2026-12-14
+**Status:** draft; the notes API (step S1) is built, nothing is deployed · **Owner:** Tuan · **Last updated:** 2026-12-14
 
-The [spec](01-server-specs.md) says what the server does. This document says how it is built. Where the two disagree about behaviour, the spec wins. Choices marked **(proposed)** are open to change.
+The [spec](01-server-specs.md) says what the server does. This document says how it is built; the order of work is in the [implementation plan](03-implementation-plan.md). Where the two disagree about behaviour, the spec wins. Choices marked **(proposed)** are open to change.
 
 ---
 
@@ -58,7 +58,7 @@ flowchart LR
         cron["Cron Trigger<br/>03:00 UTC"]
     end
 
-    gh["GitHub Releases<br/>(public app repository)"]
+    gh["GitHub Releases<br/>(tuangatech/desknotes, public)"]
 
     app --> edge
     web --> edge
@@ -189,6 +189,9 @@ In step S0 all three were filled in for a home connection. It is where the netwo
 | Worker and database names, routes | `wrangler.jsonc` | A deploy |
 | Account and database ids | `wrangler.local.jsonc`, not in git | By hand |
 | `SESSION_SECRET`, `NOTE_KEY_1`, `ADMIN_EMAILS` | Worker secrets; `.dev.vars` locally | `wrangler secret put` |
+| Names of the secrets the code uses | `wrangler.jsonc` (`secrets.required`, in each environment) | A deploy |
+
+`secrets.required` gives the secrets their types without `.dev.vars`, which CI does not have. Only the names listed there are read from `.dev.vars`, so a new secret is added to it with the code that first uses it. So far that is `NOTE_KEY_1`.
 
 Not a YAML file: it would be built into the Worker at deploy, so changing it would still need a deploy, and it would need a parser.
 
@@ -382,6 +385,8 @@ DELETE FROM backups WHERE id IN (SELECT id FROM ranked WHERE running > ?2 AND NO
 ```
 
 Age is handled by the daily job.
+
+`notes/pruning.ts` states the count and size rules as plain functions; a test holds the statements above to them.
 
 ## 7. Sync
 
@@ -596,7 +601,7 @@ Nothing else is needed. Docker and a separate database are not.
 
 ### 10.2 First run
 
-Installing, migrating, running and testing work now. `.dev.vars` is needed from step S1, and `npm run invite` comes with step S2.
+Installing, migrating, seeding, running and testing work now. `npm run invite` comes with step S2; until then `npm run seed` makes a test account and prints its token.
 
 ```powershell
 git clone https://github.com/tuangatech/desknotes-server.git
@@ -607,24 +612,24 @@ npm install
 Create `.dev.vars` in the project folder, with your own values. Git ignores it.
 
 ```
-SESSION_SECRET=<a long random string>
 NOTE_KEY_1=<32 random bytes in base64url>
-ADMIN_EMAILS=admin@example.com
 ```
+
+Step S2 adds `SESSION_SECRET` and `ADMIN_EMAILS`. Until then the server does not read them (section 4.5).
 
 ```powershell
 node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"
 ```
 
-prints a suitable value: run it once for each of the two. Then make the database, make yourself an account and start:
+prints a suitable value. Then make the database, make a test account and start:
 
 ```powershell
 npm run migrate:local
-npm run invite -- --local admin@example.com
+npm run seed -- test@example.com
 npm run dev
 ```
 
-Open the printed invitation link, accept it, and you are signed in at `http://127.0.0.1:8099`.
+`seed` prints a token: send it as `Authorization: Bearer <token>` to `http://127.0.0.1:8099`. From step S2, `npm run invite -- --local admin@example.com` prints an invitation link instead: open it, accept it, and you are signed in.
 
 ### 10.3 Day to day
 
@@ -634,6 +639,7 @@ Open the printed invitation link, accept it, and you are signed in at `http://12
 | Run the tests | `npm test` |
 | Check types | `npm run typecheck` |
 | Apply a new migration | `npm run migrate:local` |
+| Make a test account, or another token for one | `npm run seed -- test@example.com` |
 | Look into the database | `npx wrangler d1 execute desknotes --local --command "SELECT email, status FROM accounts"` |
 | Run the daily job now | `curl.exe "http://127.0.0.1:8099/cdn-cgi/local/scheduled"` |
 | Start again with an empty database | stop the server, delete `.wrangler\state`, apply the migrations again |
@@ -647,11 +653,12 @@ The scripts **(proposed)**:
   "types": "wrangler types",
   "typecheck": "wrangler types && tsc --noEmit",
   "migrate:local": "wrangler d1 migrations apply desknotes --local",
+  "seed": "node scripts/seed.mjs",
   "invite": "node scripts/invite.mjs"
 }
 ```
 
-`invite` comes with step S2. `wrangler types` writes `worker-configuration.d.ts`, the types of the bindings and the runtime, from `wrangler.jsonc`.
+`invite` comes with step S2. `seed` only ever writes to the local database. `wrangler types` writes `worker-configuration.d.ts`, the types of the bindings and the runtime, from `wrangler.jsonc`.
 
 `--infer-origin-from-routes=false` matters. By default, local development shows the Worker the address of the first configured route instead of `127.0.0.1:8099`, and the `Origin` check of section 8 would then refuse every form.
 
@@ -677,7 +684,7 @@ flowchart TB
 
     subgraph github["GitHub"]
         srv["desknotes-server<br/>Actions: type check, tests"]
-        apprepo["App repository (public)<br/>Actions: build installers"]
+        apprepo["tuangatech/desknotes (public)<br/>Actions: build installers"]
         rel["Releases"]
     end
 
@@ -777,13 +784,15 @@ For staging, add `--env staging` to the first five, with `desknotes-staging` as 
   "observability": { "enabled": true, "logs": { "invocation_logs": false } },
   "d1_databases": [{ "binding": "DB", "database_name": "desknotes", "database_id": "local" }],
   "ratelimits": [{ "name": "LIMIT", "namespace_id": "1001", "simple": { "limit": 120, "period": 60 } }],
+  "secrets": { "required": ["SESSION_SECRET", "NOTE_KEY_1", "ADMIN_EMAILS"] },
   "triggers": { "crons": ["0 3 * * *"] },
   "env": {
     "staging": {
       "routes": [],
       "workers_dev": true,
       "d1_databases": [{ "binding": "DB", "database_name": "desknotes-staging", "database_id": "local-staging" }],
-      "ratelimits": [{ "name": "LIMIT", "namespace_id": "1002", "simple": { "limit": 120, "period": 60 } }]
+      "ratelimits": [{ "name": "LIMIT", "namespace_id": "1002", "simple": { "limit": 120, "period": 60 } }],
+      "secrets": { "required": ["SESSION_SECRET", "NOTE_KEY_1", "ADMIN_EMAILS"] }
     }
   }
 }
@@ -860,109 +869,7 @@ Domain rules are tested as plain functions. Everything with SQL or HTTP runs in 
 | Scripts | list and Focus rules under Vitest |
 | By hand | every form in a real browser; offline then reconnect on the web page; iPhone Safari with Telex; ticking by tap; accepting an invitation on an iPhone |
 
-## 14. Build plan
-
-Version 1.0 is the server and its web pages. The app's repository is started after it. Work goes in order: each step ends with something that runs, and its tests are written with it, not after. **You** marks what only the owner can do.
-
-| Phase | Steps | Result |
-|---|---|---|
-| A. Ready to code | Set-up, S0 | An empty project that deploys, and proof the free plan can carry it |
-| B. Server core | S1, S2 | Notes sync through the API; invited users get tokens |
-| C. Web | S3, S4 | Notes in the browser and on the phone; admin pages |
-| D. Release | S5, S6 | Version 1.0 |
-| E. The app | after 1.0 | DeskNotes Community, in its own repository |
-
-### 14.1 Phase A: ready to code
-
-**Set-up**
-
-- [x] **You:** create the Cloudflare account `DeskNotes-Server`.
-- [x] **You:** turn on a second factor for the login (section 8.2).
-- [x] **You:** run `npx wrangler login`.
-- [x] Project skeleton: `package.json`, TypeScript (strict), Wrangler, Vitest, `wrangler.jsonc`, `.gitignore`, the folders of section 3.2.
-- [x] `/health`, one empty migration, one test.
-- [x] GitHub Actions: type check and tests on each push and pull request; Dependabot on.
-
-Done when: `npm run dev` answers `/health`, and CI is green.
-
-**S0: try the platform.** Throw-away code on a deployed free Worker.
-
-- [x] Save and read a 100 000-character note, encrypted as in section 8.5; CPU time (section 9.1).
-- [x] What `request.cf` holds on a deployed Worker.
-- [x] The app's `ETag` round trip.
-- [ ] The reply when a D1 or request limit is hit: not tested, it needs the day's quota used up.
-- [x] The rate limit binding.
-- [x] A form post under the headers of section 8 (in a browser, on the local server).
-
-Done when: CPU stays within 10 ms, or the design is changed, and nothing surprises the app's status handling (it reads `429` as a wait).
-
-### 14.2 Phase B: server core
-
-**S1: notes API**
-
-- [ ] The schema of section 5 as the first real migration.
-- [ ] `src/settings.ts`: the defaults and ranges of section 4.5.
-- [ ] `notes/`: the rules for keeping and pruning backups, as pure functions.
-- [ ] Encryption of note text (section 8.5) in `db/`.
-- [ ] `db/` and `api/`: the calls of spec section 6, concurrency, limits, `ETag`, polling interval.
-- [ ] Middleware: size, token, rate limit, errors, the log line with location.
-- [ ] Test accounts made by a seed script.
-
-Done when: the save, limit, history, concurrency, polling, encryption and isolation tests pass.
-
-**S2: accounts**
-
-- [ ] Invitations and `npm run invite`; the account key; session cookies; `Origin` check and security headers.
-- [ ] Account page: computers, tokens, new key, sign out everywhere, export, delete.
-- [ ] The contract script that makes the desktop app's calls.
-
-Done when: the account, security and export tests pass, and so does the contract script.
-
-### 14.3 Phase C: web
-
-**S3: web pages**
-
-- [ ] Homepage, download, guide, note list.
-- [ ] Note page: saving, drafts, backups, delete and restore; `list.js` and `focus.js`.
-- [ ] Web app manifest and icons; light and dark.
-- [ ] Deploy to staging.
-- [ ] **You:** check by hand on a desktop browser and an iPhone, with Telex.
-
-Done when: the by-hand cases of section 13 pass.
-
-**S4: admin pages**
-
-- [ ] Dashboard (with accounts by country and region), accounts, settings, log.
-
-Done when: an admin can suspend an account, a changed interval is in the next reply's `X-Poll-Seconds`, and no admin page shows note text.
-
-### 14.4 Phase D: release
-
-**S5: operations**
-
-- [ ] The daily job.
-- [ ] The job that re-encrypts with a new key (section 8.5).
-- [ ] Restore staging with Time Travel once, and correct section 12 with what happened.
-- [ ] An uptime check on `/health`.
-
-Done when: staging is restored.
-
-**S6: version 1.0**
-
-- [ ] **You:** read and approve the privacy and terms pages; give the contact address.
-- [ ] **You:** buy the domain (section 11.2).
-- [ ] Domain attached; production set up as in section 11.3; check that the rate limiting rule stops requests before the Worker.
-- [ ] The security checks of section 8.8.
-- [ ] README: self-contained set-up, deploy, restore and security limits.
-- [ ] **You:** make the repository private.
-
-Done when: the server checklist of spec section 18.4 is complete.
-
-### 14.5 Phase E: the app
-
-After 1.0, the app, in its own public repository (spec section 18.3): built to spec sections 2, 6 and 8, and checked against the app checklist of spec section 18.4. Then invite the first few users.
-
-## 15. Risks
+## 14. Risks
 
 | Risk | Effect | How it is handled |
 |---|---|---|

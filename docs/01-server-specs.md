@@ -1,10 +1,10 @@
 # DeskNotes Server: Spec
 
-**Status:** draft, project skeleton only · **Owner:** Tuan · **Last updated:** 2026-12-14
+**Status:** draft; the notes API is built, nothing is deployed · **Owner:** Tuan · **Last updated:** 2026-12-14
 
 This is the server for **DeskNotes Community**, a free, multi-user note service run by the author on Cloudflare. It has two repositories: this one for the server, private from version 1.0, and a public one for the desktop app (section 18).
 
-This spec says what the server does. How it is built (architecture, data model, deployment, tests, build plan) is in the [design](02-design.md).
+This spec says what the server does. How it is built (architecture, data model, deployment, tests) is in the [design](02-design.md), and the order of work in the [implementation plan](03-implementation-plan.md).
 
 Choices marked **(proposed)** are open to change. All limits and default numbers are proposals.
 
@@ -16,7 +16,7 @@ DeskNotes Community keeps small notes on your screen. People are invited, instal
 
 | Part | What it does |
 |---|---|
-| Desktop app | Small note windows on Windows and Mac (section 2). Its own repository |
+| Desktop app | Small note windows on Windows and Mac (section 2). Its own repository, [tuangatech/desknotes](https://github.com/tuangatech/desknotes) |
 | Server | Accounts, each account's notes, sync, backups |
 | Web pages | Sign in, the notes, the account page |
 | Admin dashboard | Usage numbers and account management, for whoever runs the server |
@@ -41,7 +41,7 @@ DeskNotes Community keeps small notes on your screen. People are invited, instal
 
 ## 2. The app
 
-The desktop app is for Windows and Mac, built with Tauri 2, in its own repository (section 18). It is connected by pasting a token. The web page is the second client: it is how notes are read and edited on a phone, and the only place where backups are restored.
+The desktop app is for Windows and Mac, built with Tauri 2, in [tuangatech/desknotes](https://github.com/tuangatech/desknotes) (section 18). It is connected by pasting a token. The web page is the second client: it is how notes are read and edited on a phone, and the only place where backups are restored.
 
 ### 2.1 What it does
 
@@ -554,7 +554,7 @@ See the [design, section 13](02-design.md#13-testing).
 
 ## 17. Version 1.0 and after
 
-Version 1.0 is the server and its web pages; the steps to it are in the [design, section 14](02-design.md#14-build-plan).
+Version 1.0 is the server and its web pages; the steps to it are in the [implementation plan](03-implementation-plan.md).
 
 **After 1.0: the app.** It is built to sections 2, 6 and 8 in its own repository (section 18.3), and then the first few users are invited. Until it has run against the server, the contract script is the only proof that the two fit, so expect small server fixes then.
 
@@ -572,7 +572,7 @@ Version 1.0 is the server and its web pages; the steps to it are in the [design,
 
 | | Server | App |
 |---|---|---|
-| Repository | [tuangatech/desknotes-server](https://github.com/tuangatech/desknotes-server) | a new one, to be named |
+| Repository | [tuangatech/desknotes-server](https://github.com/tuangatech/desknotes-server) | [tuangatech/desknotes](https://github.com/tuangatech/desknotes) |
 | Visibility | public until 1.0, then private | public |
 | Licence | none: all rights reserved | PolyForm Noncommercial 1.0.0 |
 | Holds | the Worker, web pages, tests, this spec and the design | the Windows and Mac app, installers, the public issue tracker |
@@ -664,8 +664,7 @@ The user clicks **Sign in with browser**, signs in with Google and presses **All
 | # | Question | Assumed here |
 |---|---|---|
 | 1 | Which domain? Needed before release, and it becomes the app's default | To be chosen |
-| 2 | Name of the app's repository? Needed for `/download` and the homepage | To be chosen |
-| 3 | Are these limits right (20 000 characters a note, 20 backups, deleted notes for 7 days)? The owner set 7 notes, 1 000 writes a day and 50 accounts on 2026-12-14 | Yes |
-| 4 | Are the app's identifier and keychain names (2.4) right? | Yes |
-| 5 | A save of 100 000 characters is over the free plan's CPU limit at times ([design, section 9.1](02-design.md#91-measured-in-step-s0)). Lower the top of the `max_note_chars` range to 50 000? | Kept at 100 000; the default is 20 000 |
-| 6 | Promise deletion within 7 weeks from the start, so that moving to Workers Paid changes nothing for users? | No: 3 weeks while on the free plan |
+| 2 | Are these limits right (20 000 characters a note, 20 backups, deleted notes for 7 days)? The owner set 7 notes, 1 000 writes a day and 50 accounts on 2026-12-14 | Yes |
+| 3 | Are the app's identifier and keychain names (2.4) right? | Yes |
+| 4 | A save of 100 000 characters is over the free plan's CPU limit at times ([design, section 9.1](02-design.md#91-measured-in-step-s0)). Lower the top of the `max_note_chars` range to 50 000? | Kept at 100 000; the default is 20 000 |
+| 5 | Promise deletion within 7 weeks from the start, so that moving to Workers Paid changes nothing for users? | No: 3 weeks while on the free plan |

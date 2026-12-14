@@ -1,0 +1,140 @@
+// src/db/notes.ts
+// Reading, colouring and deleting notes. Saving is in save.ts. Every function takes the account
+// first, and every statement names it.
+
+import type { AccountId } from "../auth/account-id";
+import type { NoteCipher } from "./crypto";
+import { presenceRows, type PresenceRow } from "./presence";
+import { countWriteIfLive, writesToday } from "./writes";
+
+export interface Store {
+  db: D1Database;
+  cipher: NoteCipher;
+}
+
+export type Kind = "note" | "focus";
+
+export interface ListedNote {
+  uid: string;
+  title: string;
+  version: number;
+  updated_at: string;
+  device: string | null;
+  color: string | null;
+  kind: Kind;
+}
+
+export interface ReadNote {
+  version: number;
+  updated_at: string;
+  device: string | null;
+  kind: Kind;
+  deleted: boolean;
+  /** Decrypts the text: not done for a reply that does not carry it. */
+  content(): Promise<string>;
+}
+
+/** The notes that are not deleted, newest change first, and who is in use. */
+export async function listNotes(
+  account: AccountId,
+  { db, cipher }: Store,
+): Promise<{ notes: ListedNote[]; presence: PresenceRow[] }> {
+  const [notes, presence] = await db.batch([
+    db
+      .prepare(
+        `SELECT uid, title, version, updated_at, device, color, kind FROM notes
+          WHERE account_id = ?1 AND deleted_at IS NULL
+          ORDER BY updated_at DESC, created_at DESC, uid`,
+      )
+      .bind(account),
+    presenceRows(db, account),
+  ]);
+  const rows = notes!.results as ListedNote[];
+  return {
+    notes: await Promise.all(
+      rows.map(async (row) => ({ ...row, title: await cipher.decrypt(account, row.uid, "title", row.title) })),
+    ),
+    presence: presence!.results as PresenceRow[],
+  };
+}
+
+/** One note, deleted or not, or null. And who is in use. */
+export async function readNote(
+  account: AccountId,
+  { db, cipher }: Store,
+  uid: string,
+): Promise<{ note: ReadNote | null; presence: PresenceRow[] }> {
+  const [note, presence] = await db.batch([
+    db
+      .prepare(
+        `SELECT content, version, updated_at, device, kind, deleted_at FROM notes
+          WHERE account_id = ?1 AND uid = ?2`,
+      )
+      .bind(account, uid),
+    presenceRows(db, account),
+  ]);
+  const row = note!.results[0] as
+    | { content: string; version: number; updated_at: string; device: string | null; kind: Kind; deleted_at: string | null }
+    | undefined;
+  return {
+    note: row
+      ? {
+          version: row.version,
+          updated_at: row.updated_at,
+          device: row.device,
+          kind: row.kind,
+          deleted: row.deleted_at !== null,
+          content: () => cipher.decrypt(account, uid, "text", row.content),
+        }
+      : null,
+    presence: presence!.results as PresenceRow[],
+  };
+}
+
+/** Gives a note a colour. Not an edit: nothing else of it changes (spec 6.5). */
+export async function setColor(
+  account: AccountId,
+  { db }: Store,
+  uid: string,
+  color: string,
+  maxWrites: number,
+): Promise<"ok" | "daily-limit" | "missing" | "deleted"> {
+  const [writes, note] = await db.batch<{ writes: number; deleted_at: string | null }>([
+    writesToday(db, account),
+    db.prepare("SELECT deleted_at FROM notes WHERE account_id = ?1 AND uid = ?2").bind(account, uid),
+  ]);
+  if ((writes!.results[0]?.writes ?? 0) >= maxWrites) return "daily-limit";
+  const found = note!.results[0];
+  if (!found) return "missing";
+  if (found.deleted_at !== null) return "deleted";
+
+  const [, updated] = await db.batch([
+    countWriteIfLive(db, account, uid),
+    db
+      .prepare("UPDATE notes SET color = ?3 WHERE account_id = ?1 AND uid = ?2 AND deleted_at IS NULL")
+      .bind(account, uid, color),
+  ]);
+  return updated!.meta.changes > 0 ? "ok" : "deleted";
+}
+
+/** Soft delete. Also "ok" for a note that is deleted already or was never there. */
+export async function deleteNote(
+  account: AccountId,
+  { db }: Store,
+  uid: string,
+  maxWrites: number,
+): Promise<"ok" | "daily-limit"> {
+  const writes = await writesToday(db, account).first<number>("writes");
+  if ((writes ?? 0) >= maxWrites) return "daily-limit";
+  await db.batch([
+    // Before the update, while the note still counts as live.
+    countWriteIfLive(db, account, uid),
+    db
+      .prepare(
+        `UPDATE notes SET deleted_at = datetime('now')
+          WHERE account_id = ?1 AND uid = ?2 AND deleted_at IS NULL`,
+      )
+      .bind(account, uid),
+  ]);
+  return "ok";
+}
