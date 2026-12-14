@@ -502,11 +502,11 @@ Version 1.0 keeps no other copy. If the database is deleted, or damage goes unno
 
 **Removed automatically, once a day:** accounts past their deletion date; notes deleted over `deleted_days` ago; backups past the age rule; accounts with no note text that have not been seen for 90 days; old `presence` rows (over a day); expired invitations.
 
-Restoring the database: [design, section 11](02-design.md#11-operations).
+Restoring the database: [design, section 12](02-design.md#12-operations).
 
 ## 14. Deployment on Cloudflare
 
-See the [design, section 10](02-design.md#10-deployment).
+See the [design, section 11](02-design.md#11-deployment).
 
 ## 15. Free plan budget
 
@@ -532,11 +532,11 @@ The free plan is enough for 50 accounts, by estimate. Figures and what to do nea
 
 ## 17. Tests
 
-See the [design, section 12](02-design.md#12-testing).
+See the [design, section 13](02-design.md#13-testing).
 
 ## 18. Version 1.0 and after
 
-Version 1.0 is the server and its web pages; the steps to it are in the [design, section 13](02-design.md#13-build-plan).
+Version 1.0 is the server and its web pages; the steps to it are in the [design, section 14](02-design.md#14-build-plan).
 
 **After 1.0: the app.** Its repository is made as in section 20.3, with the changes of section 19, and then the first few users are invited. Until it has run against the server, the contract script is the only proof that the two fit, so expect small server fixes then.
 

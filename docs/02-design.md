@@ -1,6 +1,6 @@
 # DeskNotes Server: Design
 
-**Status:** draft, nothing built · **Owner:** Tuan · **Last updated:** 2026-12-13
+**Status:** draft, nothing built · **Owner:** Tuan · **Last updated:** 2026-12-14
 
 The [spec](01-server-specs.md) says what the server does. This document says how it is built. Where the two disagree about behaviour, the spec wins. Choices marked **(proposed)** are open to change.
 
@@ -83,7 +83,7 @@ flowchart LR
 | Static files | Workers static assets | Served without running the Worker, and not counted as requests |
 | Rate limit | Workers rate limiting binding | 120 a minute per account; by IP address before signing in. Approximate: it counts per Cloudflare location |
 | Jobs | One Cron Trigger | The daily clean-up |
-| Tests | Vitest with Cloudflare's Workers test pool | Runs against a local D1 |
+| Tests | Vitest with `@cloudflare/vitest-plugin` | Runs inside the Workers runtime against a local D1 |
 
 No Durable Objects, KV, R2 or queues in version 1.0.
 
@@ -397,7 +397,96 @@ Assumed for each account: another device in use for 2 hours a day, and about 450
 - **Levers without a new app release:** raise `poll_busy_seconds`, then `poll_quiet_seconds`; lower `max_writes_day` or `max_accounts`.
 - **Move to Workers Paid** ($5 a month; 10 million requests a month, 10 GB database) when requests stay near the limit after those, CPU errors appear, or the database passes 350 MB.
 
-## 10. Deployment
+## 10. Development environment
+
+Everything runs on your own computer. Writing and testing code needs **no Cloudflare account, no domain and no deploy**: `wrangler dev` runs the Worker and a D1 database locally.
+
+### 10.1 What to install
+
+This computer (Windows 11), checked on 2026-12-14:
+
+| Tool | Here | Note |
+|---|---|---|
+| Node.js | 24.12.0 | Enough: Wrangler supports the maintained versions of Node. Cloudflare recommends the latest LTS |
+| npm | 11.7.0 | Comes with Node |
+| Git | 2.55 | |
+| GitHub CLI | 2.102 | Optional |
+| VS Code | installed | Any editor will do |
+| Wrangler | not installed | Do **not** install it globally. It is a dependency of the project, run as `npx wrangler`, so everyone and CI use the same version |
+
+Nothing else is needed. Docker and a separate database are not.
+
+### 10.2 First run
+
+These commands work once the project skeleton exists (the set-up step of section 14.1).
+
+```powershell
+git clone https://github.com/tuangatech/desknotes-server.git
+cd desknotes-server
+npm install
+```
+
+Create `.dev.vars` in the project folder, with your own values. Git ignores it.
+
+```
+SESSION_SECRET=<a long random string>
+ADMIN_EMAILS=admin@example.com
+```
+
+```powershell
+node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"
+```
+
+prints a suitable secret. Then make the database, make yourself an account and start:
+
+```powershell
+npm run migrate:local
+npm run invite -- --local admin@example.com
+npm run dev
+```
+
+Open the printed invitation link, accept it, and you are signed in at `http://127.0.0.1:8099`.
+
+### 10.3 Day to day
+
+| To | Run |
+|---|---|
+| Start the server, restarting on every change | `npm run dev` |
+| Run the tests | `npm test` |
+| Check types | `npm run typecheck` |
+| Apply a new migration | `npm run migrate:local` |
+| Look into the database | `npx wrangler d1 execute desknotes --local --command "SELECT email, status FROM accounts"` |
+| Run the daily job now | `curl.exe "http://127.0.0.1:8099/cdn-cgi/local/scheduled"` |
+| Start again with an empty database | stop the server, delete `.wrangler\state`, apply the migrations again |
+
+The scripts **(proposed)**:
+
+```json
+"scripts": {
+  "dev": "wrangler dev --port 8099 --infer-origin-from-routes=false --test-scheduled",
+  "test": "vitest run",
+  "typecheck": "tsc --noEmit",
+  "migrate:local": "wrangler d1 migrations apply desknotes --local",
+  "invite": "node scripts/invite.mjs"
+}
+```
+
+`--infer-origin-from-routes=false` matters. By default, local development shows the Worker the address of the first configured route instead of `127.0.0.1:8099`, and the `Origin` check of section 8 would then refuse every form.
+
+Ignored by git: `node_modules/`, `.wrangler/`, `.dev.vars`, `wrangler.local.jsonc` (section 11.3).
+
+### 10.4 What local development does not show
+
+| Not covered locally | Where to check it |
+|---|---|
+| CPU time and the free plan's limits | A deployed Worker (step S0) |
+| The rate limit binding: it counts per Cloudflare location, and its documentation does not say what happens locally | Deployed |
+| A phone: `127.0.0.1` on a phone is the phone itself | The staging address, which has HTTPS |
+| Secure cookies: browsers differ on plain `http`. If yours does not keep `__Host-session` on `127.0.0.1`, start with `--local-protocol https` | Try in step S2 |
+
+The private DeskNotes app cannot be used as a test client: it calls other paths. The contract script of section 13 stands in until the community app exists. If a local copy of the private app's server is running, it also uses port 8099; stop one of them.
+
+## 11. Deployment
 
 ```mermaid
 flowchart TB
@@ -432,30 +521,56 @@ flowchart TB
     user -- "HTTPS /api/v1" --> w
 ```
 
-### 10.1 Environments
+### 11.1 Environments
 
 | Environment | For | Data |
 |---|---|---|
 | Local | Development and tests | A local D1 file |
-| Staging **(proposed)** | Trying a migration or a release, and the restore drill | Test accounts only, never a copy of production |
+| Staging **(proposed)** | Trying a migration or a release, testing on a phone, and the restore drill | Test accounts only, never a copy of production |
 | Production | Users | The real database |
 
 Staging is free, but its requests and rows count against the same daily quotas.
 
-### 10.2 First set-up
+### 11.2 Cloudflare account
 
-Needs a Cloudflare account, Node, and a domain.
+**You do not need a new account: the free plan in your existing one would work. A second one is still recommended (proposed).** It is free, uses the same login, and keeps a public service apart from the account that holds your other project's backups (in R2).
 
-```bash
-npm install
+| | Reuse the existing account | A second account |
+|---|---|---|
+| Daily quotas (requests, D1 rows) | Shared with every Worker and database in it | All for DeskNotes |
+| If DeskNotes is abused, or Cloudflare restricts the account | The other project's backups are in the same account | They are not touched |
+| A mistake with `wrangler` | Signed in to the account that holds the backups | Deploys can be pinned to the DeskNotes account |
+| Extra work | None | Create it once; the domain must be in it |
+
+The other project stores only R2 files, as far as its code shows, so today nothing would compete for the Worker or D1 quotas. The reason to separate is safety, not capacity.
+
+To create it: in the Cloudflare dashboard, **Accounts → Create Account**. Cloudflare allows this to a user that is at least 7 days old and is a Super Administrator of an account, up to five extra free accounts ([Cloudflare's page](https://developers.cloudflare.com/fundamentals/account/create-account/)). Leave the old account and its backups as they are: nothing moves.
+
+**Domain.** A custom domain works only if the domain is in the same Cloudflare account as the Worker. Put it, or buy it, in the DeskNotes account. Until then the Worker has a free `workers.dev` address, which is fine for trying things but not for users (spec section 16).
+
+### 11.3 First set-up
+
+Needs the Cloudflare account and, before release, a domain.
+
+```powershell
 npx wrangler login
-npx wrangler d1 create desknotes                 # put the database_id in wrangler.jsonc; --location picks the region
-npx wrangler d1 migrations apply desknotes --remote
-npx wrangler secret put SESSION_SECRET           # python -c "import secrets; print(secrets.token_urlsafe(32))"
-npx wrangler secret put ADMIN_EMAILS
-npx wrangler deploy
-npm run invite -- you@example.com                # your own account
+npx wrangler d1 create desknotes
+npx wrangler d1 create desknotes-staging
 ```
+
+`--location` on `d1 create` picks the region. The account id and database ids do not go into git while the repository is public (spec section 20.2). Keep them in `wrangler.local.jsonc`, a git-ignored copy of `wrangler.jsonc` with `account_id` and the real `database_id` values **(proposed)**, and pass it with `-c`:
+
+```powershell
+npx wrangler d1 migrations apply desknotes --remote -c wrangler.local.jsonc
+npx wrangler secret put SESSION_SECRET -c wrangler.local.jsonc
+npx wrangler secret put ADMIN_EMAILS -c wrangler.local.jsonc
+npx wrangler deploy -c wrangler.local.jsonc
+npm run invite -- you@example.com
+```
+
+For staging, add `--env staging` to the first four, with `desknotes-staging` as the database name. Each environment gets its own `SESSION_SECRET`.
+
+The committed `wrangler.jsonc`:
 
 ```jsonc
 {
@@ -479,31 +594,32 @@ npm run invite -- you@example.com                # your own account
 }
 ```
 
+Before there is a domain, leave `routes` out.
+
 - `npm run invite` writes an invitation with `wrangler` and prints the link. For an address that already has an account it issues a **New link**, which is how an admin who lost their own key gets back in **(proposed)**. `--local` does the same for the local database.
 - Keep bot protection off for `/api/`: the app is not a browser.
-- Local development: `npx wrangler dev --port 8099`, secrets in `.dev.vars`. The app accepts `http://127.0.0.1:8099`.
 
-### 10.3 Releasing a change
+### 11.4 Releasing a change
 
 1. CI is green on the commit.
-2. Apply migrations and deploy to staging; run the contract script against it.
+2. Apply migrations and deploy to staging (`--env staging`); run the contract script against it.
 3. Note the current database bookmark: `wrangler d1 time-travel info desknotes`.
-4. Apply migrations to production, then `wrangler deploy`. Migrations are additive, so the old Worker runs on the new schema in between.
+4. Apply migrations to production, then `wrangler deploy` (both with `-c wrangler.local.jsonc`). Migrations are additive, so the old Worker runs on the new schema in between.
 5. To go back: `wrangler rollback`. This restores the code, not the database.
 
 Deploying stays a manual command.
 
-## 11. Operations
+## 12. Operations
 
-### 11.1 Daily job
+### 12.1 Daily job
 
 One Cron Trigger at 03:00 UTC, all of it SQL so that it fits the CPU limit: note the time it ran, then remove what the [spec, section 13](01-server-specs.md#13-backups-and-recovery) lists. It is safe to run twice.
 
-### 11.2 Restore
+### 12.2 Restore
 
 `wrangler d1 time-travel restore desknotes --timestamp=<time>` (or `--bookmark=`). It rewinds **every account**, so it is only for damage to everyone's data; one user's lost text is restored from their backups. Writes made after that point are gone. Clients still hold their local copies, but send only text that was not yet saved. The drill is run once on staging before release (step S5).
 
-### 11.3 Watching it
+### 12.3 Watching it
 
 | What | Where |
 |---|---|
@@ -512,7 +628,7 @@ One Cron Trigger at 03:00 UTC, all of it SQL so that it fits the CPU limit: note
 | Database size, accounts, last daily job | `/admin` |
 | What happened to one request | Workers Logs: one line each with route, status, time and account id |
 
-### 11.4 When things fail
+### 12.4 When things fail
 
 | Failure | What users see | What to do |
 |---|---|---|
@@ -520,13 +636,13 @@ One Cron Trigger at 03:00 UTC, all of it SQL so that it fits the CPU limit: note
 | Daily request quota used up | Cloudflare's error page until 00:00 UTC | Find the source in analytics, suspend it, add a rate limiting rule. Refused requests still count |
 | Daily row write limit | Saves fail with `503`; reading works | Lower `max_writes_day` |
 | Bad deploy | Errors after a release | `wrangler rollback` |
-| Bad migration | Wrong or missing data | Restore to the bookmark from 10.3 |
+| Bad migration | Wrong or missing data | Restore to the bookmark from 11.4 |
 | Daily job stops | Removed data lingers, breaking the 3-week promise | `/admin` shows its age; fix the trigger |
 | `SESSION_SECRET` leaks | Cookies could be forged | Replace it; everyone signs in again |
 
-## 12. Testing
+## 13. Testing
 
-Domain rules are tested as plain functions. Everything with SQL or HTTP runs in the Workers test pool against a real local D1, not a mock.
+Domain rules are tested as plain functions. Everything with SQL or HTTP runs in the Workers runtime (`@cloudflare/vitest-plugin`) against a real local D1, not a mock.
 
 | Area | Cases |
 |---|---|
@@ -546,21 +662,102 @@ Domain rules are tested as plain functions. Everything with SQL or HTTP runs in 
 | Scripts | list and Focus rules under Vitest |
 | By hand | every form in a real browser; offline then reconnect on the web page; iPhone Safari with Telex; ticking by tap; accepting an invitation on an iPhone |
 
-## 13. Build plan
+## 14. Build plan
 
-Version 1.0 is the server and its web pages. The app's repository is started after it.
+Version 1.0 is the server and its web pages. The app's repository is started after it. Work goes in order: each step ends with something that runs, and its tests are written with it, not after. **You** marks what only the owner can do.
 
-| Step | Content | Done when |
+| Phase | Steps | Result |
 |---|---|---|
-| S0 | Spike on a free Worker: a 100 000-character save and read; the app's `ETag` round trip; the reply when a limit is hit; the rate limit binding; a form post under the headers of section 8; whether a rate limiting rule on the domain stops requests before the Worker | CPU stays within 10 ms or the design is changed; nothing surprises the app's status handling (it reads `429` as a wait) |
-| S1 | Schema, notes API, saving rules, limits, pruning, with test accounts | Save, limit, history, concurrency and isolation tests pass |
-| S2 | Invitations, account key, sessions, account page, tokens, export, delete; the contract script | Account, security and export tests pass, and the contract script |
-| S3 | Homepage, download, guide, note pages and scripts | Checked by hand on a desktop browser and an iPhone |
-| S4 | Admin pages | An admin can suspend an account, and a changed interval is in the next reply's `X-Poll-Seconds` |
-| S5 | Daily job, restore | Staging is restored with Time Travel |
-| S6 | Version 1.0: domain, privacy and terms | The server checklist of spec 20.4; the repository is made private |
+| A. Ready to code | Set-up, S0 | An empty project that deploys, and proof the free plan can carry it |
+| B. Server core | S1, S2 | Notes sync through the API; invited users get tokens |
+| C. Web | S3, S4 | Notes in the browser and on the phone; admin pages |
+| D. Release | S5, S6 | Version 1.0 |
+| E. The app | after 1.0 | DeskNotes Community, in its own repository |
 
-## 14. Risks
+### 14.1 Phase A: ready to code
+
+**Set-up**
+
+- [ ] **You:** create the Cloudflare account (section 11.2) and run `npx wrangler login`.
+- [ ] **You:** choose a domain and add it to that account. Can wait until S0 is done, not longer than S6.
+- [ ] Project skeleton: `package.json`, TypeScript (strict), Wrangler, Vitest, `wrangler.jsonc`, `.gitignore`, the folders of section 3.2.
+- [ ] `/health`, one empty migration, one test.
+- [ ] GitHub Actions: type check and tests on each push and pull request.
+
+Done when: `npm run dev` answers `/health`, and CI is green.
+
+**S0: try the platform.** Throw-away code on a deployed free Worker.
+
+- [ ] Save and read a 100 000-character note; read the CPU time in the dashboard.
+- [ ] The app's `ETag` round trip, and the reply when a D1 or request limit is hit.
+- [ ] The rate limit binding.
+- [ ] A form post under the headers of section 8.
+- [ ] Whether a rate limiting rule on the domain stops requests before the Worker (needs the domain; else check in S6).
+
+Done when: CPU stays within 10 ms, or the design is changed, and nothing surprises the app's status handling (it reads `429` as a wait).
+
+### 14.2 Phase B: server core
+
+**S1: notes API**
+
+- [ ] The schema of section 5 as the first real migration.
+- [ ] `notes/`: the rules for keeping and pruning backups, as pure functions.
+- [ ] `db/` and `api/`: the calls of spec section 7, concurrency, limits, `ETag`, polling interval.
+- [ ] Middleware: size, token, rate limit, errors.
+- [ ] Test accounts made by a seed script.
+
+Done when: the save, limit, history, concurrency, polling and isolation tests pass.
+
+**S2: accounts**
+
+- [ ] Invitations and `npm run invite`; the account key; session cookies; `Origin` check and security headers.
+- [ ] Account page: computers, tokens, new key, sign out everywhere, export, delete.
+- [ ] The contract script that makes the desktop app's calls.
+
+Done when: the account, security and export tests pass, and so does the contract script.
+
+### 14.3 Phase C: web
+
+**S3: web pages**
+
+- [ ] Homepage, download, guide, note list.
+- [ ] Note page: saving, drafts, backups, delete and restore; `list.js` and `focus.js`.
+- [ ] Web app manifest and icons; light and dark.
+- [ ] Deploy to staging.
+- [ ] **You:** check by hand on a desktop browser and an iPhone, with Telex.
+
+Done when: the by-hand cases of section 13 pass.
+
+**S4: admin pages**
+
+- [ ] Dashboard, accounts, settings, log.
+
+Done when: an admin can suspend an account, a changed interval is in the next reply's `X-Poll-Seconds`, and no admin page shows note text.
+
+### 14.4 Phase D: release
+
+**S5: operations**
+
+- [ ] The daily job.
+- [ ] Restore staging with Time Travel once, and correct section 12 with what happened.
+- [ ] An uptime check on `/health`.
+
+Done when: staging is restored.
+
+**S6: version 1.0**
+
+- [ ] **You:** read and approve the privacy and terms pages; give the contact address.
+- [ ] Domain attached; production set up as in section 11.3.
+- [ ] README: self-contained set-up, deploy, restore and security limits.
+- [ ] **You:** make the repository private.
+
+Done when: the server checklist of spec section 20.4 is complete.
+
+### 14.5 Phase E: the app
+
+After 1.0, in a new public repository: made as in spec section 20.3, with the changes of spec section 19, checked against the app checklist of spec section 20.4. Then invite the first few users.
+
+## 15. Risks
 
 | Risk | Effect | How it is handled |
 |---|---|---|
