@@ -352,18 +352,90 @@ Age is handled by the daily job.
 
 ## 8. Security
 
-| Concern | Measure |
+Many people share one server and one database. Two things must hold: nobody reaches the server or the database except through the doors meant for them, and no user can reach another user's notes.
+
+### 8.1 Who can reach what
+
+| Who | Can reach | Cannot |
+|---|---|---|
+| Anyone on the internet | Public pages, `/signin`, `/invite`, `/health` | Any note, any account page, the database |
+| A computer with a token | One account's notes: list, read, save, colour, delete | Backups, export, the account page, admin pages, other accounts |
+| A user signed in on the web | Everything of their own account | Other accounts |
+| An admin, on `/admin` | Accounts: email, state, counts, sizes. Invite, suspend, delete, settings | Note text and titles (but see 8.5) |
+| Whoever controls the Cloudflare account | **Everything, note text included** | Tokens and account keys, which are stored only as hashes |
+
+### 8.2 Keeping people out of the database
+
+A D1 database has no public address and no password to guess. There are two ways in: the Worker, through its binding, and the Cloudflare account, through the dashboard, Wrangler or Cloudflare's HTTP API. So the second is guarded by guarding the login, the laptop and the code that gets deployed.
+
+| Guard | Measure |
 |---|---|
-| Account isolation | Account id comes only from the credential. Every query is scoped by it. Tested with two accounts on every route |
-| Guessing | Tokens and keys are 256 random bits, so there is no lockout |
-| Invitations | One use, 7 days. Whoever opens a link first gets the account, so it is sent only to that person. `/invite` and `/signin` are rate limited by IP address, which is not stored |
-| Forged requests | State-changing requests with a cookie, and the forms on `/signin` and `/invite`, must carry the server's own `Origin` |
-| Headers | `Content-Security-Policy: default-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'`, `Strict-Transport-Security`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin`. Not `no-referrer`: under it a browser sends `Origin: null` with a form post, which the check above refuses |
-| Static assets | They do not pass through the Worker, so their headers are set in `public/_headers` |
-| Output | Note text only goes into a `<textarea>` or through escaping. No inline scripts |
-| Abuse | Invited accounts only; rate, write and storage limits; account cap; suspend |
-| Logs | Never a token, account key, invite code, cookie or note text |
-| Secrets | `wrangler secret put`; locally in `.dev.vars`, ignored by git. None in the repository |
+| Cloudflare login | A security key or an authenticator app as second factor, not only email; backup codes kept offline. The same for the mailbox that can reset the password. The login also opens the other project's account, so one stolen login loses both |
+| Access to the account | No other members. No global API key and no API token unless something needs one; then only the permissions it needs |
+| Deploying | By hand from the owner's laptop. CI holds no Cloudflare credential |
+| The laptop | Disk encryption and a locked screen: `wrangler login` leaves a credential on it |
+| GitHub | Second factor on the login: the code there is what gets deployed |
+| Copies of data | No export of production is kept in the project folder or in git. Staging and local development hold test data only, with their own secrets |
+| Extra addresses | `preview_urls` off: preview addresses run old versions against the production database. `workers_dev` off once the domain is in use, so that nothing goes around the domain's rules |
+
+D1 encrypts data at rest and in transit ([Cloudflare's page](https://developers.cloudflare.com/d1/reference/data-security/)). That protects against someone reaching Cloudflare's disks or cables, not against someone signed in to the account.
+
+### 8.3 Keeping people out of the server
+
+| Attack | Measure |
+|---|---|
+| Guessing a token or key | 256 random bits, so there is no lockout. Rate limited all the same |
+| Signing up uninvited | There is no sign-up. A link works once, for 7 days. Whoever opens it first gets the account, so it is sent only to that person |
+| Stolen token or key | Token: revoke it on the account page. Key: **New account key** signs out every browser. Admin: suspend, or revoke all tokens |
+| SQL injection | Values reach SQL only as bound parameters. No SQL is built from strings. A uid must match `[a-z0-9-]{1,36}` |
+| Script injected into a page | Note text only goes into a `<textarea>` or through escaping. No inline scripts; the Content Security Policy below refuses them |
+| Another website acting as the user | A state-changing request with a cookie, and the forms on `/signin` and `/invite`, must carry the server's own `Origin`; the cookie is `SameSite=Lax`. No CORS headers are sent, so other sites cannot read replies |
+| Flooding | Rate limit binding (120 a minute per account, by IP address before signing in), size, write and storage limits, account cap |
+| A bad dependency | As few as possible, lockfile committed, Dependabot and `npm audit` |
+
+**Headers.** `Content-Security-Policy: default-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'`, `Strict-Transport-Security`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin`. Not `no-referrer`: under it a browser sends `Origin: null` with a form post, which the `Origin` check refuses. Static files do not pass through the Worker, so their headers are set in `public/_headers`.
+
+**Secrets.** `wrangler secret put`; locally in `.dev.vars`, ignored by git. None in the repository.
+
+**Logs.** Cloudflare's automatic invocation logs are **turned off**: they record the full address and the request headers, the caller's IP address among them. The Worker writes its own line instead: route pattern, status, time and account id. Never a token, account key, invite code, cookie, IP address or note text.
+
+### 8.4 Keeping one user away from another's notes
+
+The risk is not a clever attack but one forgotten `WHERE`. So several layers each have to fail:
+
+1. **The account comes from the credential.** A token's hash or a cookie's signature gives the account id. No path, query, header or body can name an account.
+2. **Keys include the account.** A note is `(account_id, uid)`, so two users can both have `main`, and another user's uid finds nothing. A backup cannot be attached to another account's note.
+3. **Backup ids are the weak spot**, being plain numbers in the address. Every query on them is `WHERE id = ? AND account_id = ?`, and another account's id is `404`, the same as one that does not exist.
+4. **The code makes the mistake hard.** SQL lives only in `db/`. Every function there that touches notes or backups takes an `AccountId`, a type that only the sign-in code can make, so passing a string from the request does not compile. Queries across accounts (admin totals, the daily job) sit in their own files and never select `content` or `title`.
+5. **Nothing personal is shared between requests.** A Worker instance serves many users one after another. No account's data is kept in a variable outside the request, nor in Cloudflare's cache; only the settings are. Personal replies are `Cache-Control: no-store`.
+6. **Tests prove it.** Two accounts try every route with each other's ids. The test lists the router's routes and fails when one has no such case, so a new route cannot skip it.
+
+In the clients, web drafts are stored under the account id and removed on signing out, and the app keeps the account id in every local file (spec section 19.3), so a shared computer does not mix two people's notes.
+
+### 8.5 What the owner can see
+
+- **Notes are not end-to-end encrypted.** Whoever controls the Cloudflare account can read them with one query. The privacy page says so.
+- **An admin can take over an account** by issuing **New link** and opening it. It is not silent: the user is signed out everywhere on the web and their key stops working, and the admin log records it. **(proposed)** The account page also shows when the key was last replaced by a link.
+- **(proposed)** Admin pages ask for a sign-in less than 12 hours old, so a long-lived session on an old device is not an admin session.
+
+Encrypting note text in the database with a key held as a Worker secret is **not** in version 1.0 **(proposed)**. It would protect a leaked copy of the database, but not against someone who controls the account, because they can deploy code that uses the key.
+
+### 8.6 If something goes wrong
+
+| Event | Do |
+|---|---|
+| A user's token or key leaks | Revoke the token or send a new link; check their backups |
+| `SESSION_SECRET` leaks | Replace it: every web session ends |
+| The Cloudflare login is compromised | Change the password and second factor, end other sessions, revoke API tokens, check members and deployed versions, replace `SESSION_SECRET`, tell the users |
+| A bug showed one user another's notes | Take the route down (`wrangler rollback`), find who was affected in the logs, tell them, add the test |
+
+### 8.7 Checked before version 1.0
+
+- [ ] Second factor and offline backup codes on Cloudflare, GitHub and the mailbox.
+- [ ] `preview_urls` and `workers_dev` off in production; invocation logs off.
+- [ ] The two-account test covers every route.
+- [ ] No secret, account id or database id in git history.
+- [ ] The privacy page says what 8.5 says.
 
 What is not protected is listed in [spec section 12](01-server-specs.md#12-security-and-privacy).
 
@@ -531,22 +603,22 @@ flowchart TB
 
 Staging is free, but its requests and rows count against the same daily quotas.
 
-### 11.2 Cloudflare account
+### 11.2 Cloudflare account and domain
 
-**You do not need a new account: the free plan in your existing one would work. A second one is still recommended (proposed).** It is free, uses the same login, and keeps a public service apart from the account that holds your other project's backups (in R2).
+The server has **its own account, `DeskNotes-Server`**, under the same login as the other project's account. That keeps the daily quotas, the deploys and any trouble Cloudflare has with this service apart from the other project's backups (in R2). It does not protect against a stolen login, which opens both (section 8.2).
 
-| | Reuse the existing account | A second account |
+**There is no domain yet. Nothing has to be done today.**
+
+| When | Address | Do |
 |---|---|---|
-| Daily quotas (requests, D1 rows) | Shared with every Worker and database in it | All for DeskNotes |
-| If DeskNotes is abused, or Cloudflare restricts the account | The other project's backups are in the same account | They are not touched |
-| A mistake with `wrangler` | Signed in to the account that holds the backups | Deploys can be pinned to the DeskNotes account |
-| Extra work | None | Create it once; the domain must be in it |
+| Building and testing (phases A to C) | `127.0.0.1`, then the free `workers.dev` address | Pick the account's `workers.dev` subdomain once, when the dashboard or first deploy asks |
+| Before version 1.0 (step S6), and before anyone's app points at the server | Your own domain | Buy it and attach it |
 
-The other project stores only R2 files, as far as its code shows, so today nothing would compete for the Worker or D1 quotas. The reason to separate is safety, not capacity.
+The domain must come first because the app stores the server address: moving later breaks every user's setup (spec section 16).
 
-To create it: in the Cloudflare dashboard, **Accounts → Create Account**. Cloudflare allows this to a user that is at least 7 days old and is a Super Administrator of an account, up to five extra free accounts ([Cloudflare's page](https://developers.cloudflare.com/fundamentals/account/create-account/)). Leave the old account and its backups as they are: nothing moves.
+**Buying it.** In the dashboard, with `DeskNotes-Server` selected, open **Register domains**, search, and buy. It needs a verified email address and a payment method, and a `.com` costs about $10 a year. Buying it there puts it on Cloudflare's nameservers, ready for the Worker. Leave auto-renew on: a lapsed domain can be bought by someone else, who would then receive the app's tokens.
 
-**Domain.** A custom domain works only if the domain is in the same Cloudflare account as the Worker. Put it, or buy it, in the DeskNotes account. Until then the Worker has a free `workers.dev` address, which is fine for trying things but not for users (spec section 16).
+**Attaching it.** Set the domain in `routes`, keep `workers_dev` off, deploy, and add the rate limiting rule. On the free plan there is one rule; it counts by IP address over 10 seconds and blocks for 10 seconds ([Cloudflare's page](https://developers.cloudflare.com/waf/rate-limiting-rules/)), so it blunts a sharp flood and no more.
 
 ### 11.3 First set-up
 
@@ -577,9 +649,11 @@ The committed `wrangler.jsonc`:
   "name": "desknotes",
   "main": "src/index.ts",
   "compatibility_date": "2026-12-01",
+  "workers_dev": false,
+  "preview_urls": false,
   "routes": [{ "pattern": "<domain>", "custom_domain": true }],
   "assets": { "directory": "./public" },
-  "observability": { "enabled": true },
+  "observability": { "enabled": true, "logs": { "invocation_logs": false } },
   "d1_databases": [{ "binding": "DB", "database_name": "desknotes", "database_id": "<yours>" }],
   "ratelimits": [{ "name": "LIMIT", "namespace_id": "1001", "simple": { "limit": 120, "period": 60 } }],
   "triggers": { "crons": ["0 3 * * *"] },
@@ -594,7 +668,7 @@ The committed `wrangler.jsonc`:
 }
 ```
 
-Before there is a domain, leave `routes` out.
+Before there is a domain, leave `routes` out and set `workers_dev` to `true`.
 
 - `npm run invite` writes an invitation with `wrangler` and prints the link. For an address that already has an account it issues a **New link**, which is how an admin who lost their own key gets back in **(proposed)**. `--local` does the same for the local database.
 - Keep bot protection off for `/api/`: the app is not a browser.
@@ -626,7 +700,7 @@ One Cron Trigger at 03:00 UTC, all of it SQL so that it fits the CPU limit: note
 | Is it up | An uptime checker on `/health`, which runs one trivial query |
 | Requests, errors, CPU time | Cloudflare's dashboard, weekly at first |
 | Database size, accounts, last daily job | `/admin` |
-| What happened to one request | Workers Logs: one line each with route, status, time and account id |
+| What happened to one request | Workers Logs: the Worker's own line with route, status, time and account id (section 8.3) |
 
 ### 12.4 When things fail
 
@@ -646,7 +720,7 @@ Domain rules are tested as plain functions. Everything with SQL or HTTP runs in 
 
 | Area | Cases |
 |---|---|
-| Isolation | two accounts: same uid, other account's backup id, export, tokens; nothing crosses |
+| Isolation | two accounts: same uid, other account's backup id, export, tokens; nothing crosses; every route in the router has such a case; hostile strings in every input |
 | Accounts | invite and accept; a used, expired or replaced link; two accepts at once; opening a link without **Accept**; the account cap; each state and its effect on tokens and pages; delete, cancel, removal; a suspended account that deletes and cancels stays suspended; an admin's delete cannot be cancelled; sign out everywhere |
 | Sign-in | wrong key; a key used as a token, and a token used as a key; a new key signs out other browsers; rate limit |
 | Save | create and repeated create; `ETag`/`304`; stale base makes one backup; identical text does nothing; blank unknown uid; the note and length limits, lowered limits, and revival; the title follows the text; `404` and `410`; line endings; 413, 415, 422 |
@@ -678,11 +752,11 @@ Version 1.0 is the server and its web pages. The app's repository is started aft
 
 **Set-up**
 
-- [ ] **You:** create the Cloudflare account (section 11.2) and run `npx wrangler login`.
-- [ ] **You:** choose a domain and add it to that account. Can wait until S0 is done, not longer than S6.
+- [x] **You:** create the Cloudflare account `DeskNotes-Server`.
+- [ ] **You:** turn on a second factor for the login (section 8.2), then run `npx wrangler login`.
 - [ ] Project skeleton: `package.json`, TypeScript (strict), Wrangler, Vitest, `wrangler.jsonc`, `.gitignore`, the folders of section 3.2.
 - [ ] `/health`, one empty migration, one test.
-- [ ] GitHub Actions: type check and tests on each push and pull request.
+- [ ] GitHub Actions: type check and tests on each push and pull request; Dependabot on.
 
 Done when: `npm run dev` answers `/health`, and CI is green.
 
@@ -692,7 +766,6 @@ Done when: `npm run dev` answers `/health`, and CI is green.
 - [ ] The app's `ETag` round trip, and the reply when a D1 or request limit is hit.
 - [ ] The rate limit binding.
 - [ ] A form post under the headers of section 8.
-- [ ] Whether a rate limiting rule on the domain stops requests before the Worker (needs the domain; else check in S6).
 
 Done when: CPU stays within 10 ms, or the design is changed, and nothing surprises the app's status handling (it reads `429` as a wait).
 
@@ -747,7 +820,9 @@ Done when: staging is restored.
 **S6: version 1.0**
 
 - [ ] **You:** read and approve the privacy and terms pages; give the contact address.
-- [ ] Domain attached; production set up as in section 11.3.
+- [ ] **You:** buy the domain (section 11.2).
+- [ ] Domain attached; production set up as in section 11.3; check that the rate limiting rule stops requests before the Worker.
+- [ ] The security checks of section 8.7.
 - [ ] README: self-contained set-up, deploy, restore and security limits.
 - [ ] **You:** make the repository private.
 

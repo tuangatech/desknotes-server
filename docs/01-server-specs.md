@@ -489,7 +489,7 @@ The measures behind these are in the [design, section 8](02-design.md#8-security
 **Not protected**, and said plainly on the privacy page:
 
 - Notes are not end-to-end encrypted. Whoever runs the server, and Cloudflare, can read them. Do not keep passwords in notes.
-- The address is public. Anyone, including an account with a faulty client or a stolen token, can use up the free daily request quota, which stops the server until 00:00 UTC. A refused request still counts, so nothing in the Worker prevents this. A Cloudflare rate limiting rule on the domain may stop a flood before it reaches the Worker (to check in step S0); it would not stop a slow, steady client.
+- The address is public. Anyone, including an account with a faulty client or a stolen token, can use up the free daily request quota, which stops the server until 00:00 UTC. A refused request still counts, so nothing in the Worker prevents this. A Cloudflare rate limiting rule on the domain may stop a sharp flood before it reaches the Worker (to check in step S6); on the free plan there is one rule, by IP address over 10 seconds, and it would not stop a slow, steady client.
 
 ## 13. Backups and recovery
 
