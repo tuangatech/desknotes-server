@@ -91,7 +91,6 @@ export async function invite(address = `${crypto.randomUUID()}@example.com`) {
     accountId: crypto.randomUUID(),
     email: emailFrom(address)!,
     codeHash: await hashSecret(code),
-    maxAccounts: SETTINGS.max_accounts.default,
   });
   const results = await env.DB.batch<{ status: string }>(statements.map((sql) => env.DB.prepare(sql)));
   const account = await env.DB.prepare("SELECT id FROM accounts WHERE email = ?1")

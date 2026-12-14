@@ -12,7 +12,6 @@ import { spawnSync } from "node:child_process";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { SETTINGS } from "../src/settings.ts";
 import { emailFrom, invitationSql } from "./invite-sql.ts";
 
 const USAGE = "Usage: npm run invite -- (--local | [--env staging] --url https://<address>) you@example.com";
@@ -46,7 +45,6 @@ const sql = invitationSql({
   accountId: randomUUID(),
   email,
   codeHash: createHash("sha256").update(code).digest("hex"),
-  maxAccounts: SETTINGS.max_accounts.default,
 }).join(";\n");
 
 const database = values.env === "staging" ? "desknotes-staging" : "desknotes";
@@ -72,7 +70,7 @@ try {
 } catch {
   fail(`${run.stdout}\nThe reply of wrangler was not understood.`);
 }
-if (!status) fail("No invitation made: the number of accounts is at max_accounts.");
+if (!status) fail("No invitation was stored.");
 
 console.log(
   status === "invited" ? `Invitation for ${email}` : `New link for ${email}, whose account is ${status}`,

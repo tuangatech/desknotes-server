@@ -13,8 +13,6 @@ export interface Invitation {
   /** Lowercase, as `emailFrom` gives it. */
   email: string;
   codeHash: string;
-  /** The default of the max_accounts setting. */
-  maxAccounts: number;
 }
 
 /** The address as it is stored, or null when it is not one this script takes. */
@@ -25,18 +23,14 @@ export function emailFrom(input: string): string | null {
 
 /**
  * A new account for the address, or a new link for the one it has. The last statement returns a row
- * only if the link was stored: none means that max_accounts is reached.
+ * with the account's state.
  */
-export function invitationSql({ accountId, email, codeHash, maxAccounts }: Invitation): string[] {
-  if (emailFrom(email) !== email || !ID.test(accountId) || !HASH.test(codeHash) || !Number.isInteger(maxAccounts)) {
+export function invitationSql({ accountId, email, codeHash }: Invitation): string[] {
+  if (emailFrom(email) !== email || !ID.test(accountId) || !HASH.test(codeHash)) {
     throw new Error("not an invitation");
   }
   return [
-    `INSERT INTO accounts (id, email)
-     SELECT '${accountId}', '${email}'
-      WHERE (SELECT COUNT(*) FROM accounts) <
-            COALESCE((SELECT CAST(value AS INTEGER) FROM settings WHERE name = 'max_accounts'), ${maxAccounts})
-     ON CONFLICT (email) DO NOTHING`,
+    `INSERT INTO accounts (id, email) VALUES ('${accountId}', '${email}') ON CONFLICT (email) DO NOTHING`,
     // One link an account: a new one replaces the old.
     `INSERT INTO invites (code_hash, account_id, expires_at)
      SELECT '${codeHash}', id, datetime('now', '+7 days') FROM accounts WHERE email = '${email}'

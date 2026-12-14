@@ -12,9 +12,7 @@ import {
   newAccount,
   newAccountKey,
   ORIGIN,
-  resetSettings,
   send,
-  setSetting,
   setState,
 } from "./helpers";
 
@@ -119,18 +117,6 @@ describe("an invitation", () => {
     expect(second.accountId).toBe(first.accountId);
     expect((await accept(first.code)).reply.status).toBe(400);
     expect((await accept(second.code)).reply.status).toBe(200);
-  });
-
-  it("is not made over max_accounts, though a new link still is", async () => {
-    const existing = await invite("within@example.com");
-    const count = await env.DB.prepare("SELECT COUNT(*) AS n FROM accounts").first<number>("n");
-    await setSetting("max_accounts", count!);
-    try {
-      expect(await invite("over@example.com")).toMatchObject({ accountId: null, status: null });
-      expect(await invite(existing.email)).toMatchObject({ accountId: existing.accountId, status: "invited" });
-    } finally {
-      await resetSettings();
-    }
   });
 
   it("takes only plain addresses into its SQL", async () => {

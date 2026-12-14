@@ -68,7 +68,7 @@ In order. Each part ends with its tests passing.
 
 *S2.2 Invitations*
 
-- [x] `npm run invite` ([spec 4.1](01-server-specs.md#41-invitation), [design 11.3](02-design.md#113-first-set-up)): a new account, or a new link for an address that has one, within `max_accounts`. `--local` for the local database; otherwise `--url` gives the address to print. Its SQL is tested against the test database.
+- [x] `npm run invite` ([spec 4.1](01-server-specs.md#41-invitation), [design 11.3](02-design.md#113-first-set-up)): a new account, or a new link for an address that has one. `--local` for the local database; otherwise `--url` gives the address to print. Its SQL is tested against the test database.
 - [x] `/invite`: the code after the `#`, **Accept** in one batch ([design 4.3](02-design.md#43-accepting-an-invitation)), the account key shown once, signed in. Limited by IP address.
 
 *S2.3 Sign in and out*
@@ -102,22 +102,86 @@ By hand: in Chromium on the local server. The download was caught in the page an
 
 ## 4. Phase C: web
 
+**Decided before starting** (mockups: [notes](mockups/1-all-notes.png), [homepage](mockups/6-home.png), [download](mockups/7-download.png), [sign-in](mockups/8-sign-in.png), [account](mockups/9-account.png), [guide and privacy](mockups/10-guide-privacy.png), [dashboard](mockups/11-admin-dashboard.png), [accounts](mockups/12-admin-accounts.png), [one account](mockups/13-admin-account.png), [settings and log](mockups/14-admin-settings-log.png), [dark](mockups/15-dark.png))
+
+- The note pages look and work like the desktop app ([spec 9.3 to 9.5](01-server-specs.md#93-all-notes)).
+- No pages for backups or deleted notes. They are kept, and **Download my data** includes them.
+- Focus clocks stay in the browser that started them. Task time, tasks and characters belong to the account, changed on the account page or in the app.
+- No limit on the number of accounts: invitations are by hand, and Cloudflare's figures say when to pay.
+- A note is typed in CodeMirror, so the server project gets a build step ([design 4.7](02-design.md#47-note-pages)).
+
 **S3: web pages**
 
-- [ ] Homepage, download, guide, note list. After signing in, `/notes`.
-- [ ] Note page: saving, drafts, backups, delete and restore; `list.js` and `focus.js`.
-- [ ] Web app manifest and icons; light and dark.
-- [ ] Deploy to staging.
-- [ ] On staging, read the CPU time of a real save and note page: step S0 measured throw-away code.
-- [ ] **You:** check by hand on a desktop browser and an iPhone, with Telex.
+In order. Each part ends with its tests passing and a look in a browser, at desktop width and at 320 px.
 
-Done when: the by-hand cases of [design 13](02-design.md#13-testing) pass.
+*S3.1 Build and page frame*
+
+- [ ] `client/` bundled by esbuild into `public/`, run by `npm run build`, by `wrangler.jsonc` before `dev` and `deploy`, and in CI.
+- [ ] The page frame and stylesheet: the 7 colours, note and Focus papers, the dots; light and dark around the notes.
+- [ ] `list.js` and `focus.js` in `public/`, with their tests.
+- [ ] A nonce for the editor's styles. Try it first in a browser: it decides whether the editor works under the security policy.
+
+*S3.2 All notes*
+
+- [ ] `GET /notes`: `main` first, cards, Focus task and progress, the count, the **Get started** panel.
+- [ ] **+ New** for a note or a Focus; `GET /notes/new`. Signing in lands on `/notes`.
+- [ ] The list asks again as [spec 8](01-server-specs.md#8-what-clients-rely-on) says, and sends drafts left from earlier visits.
+
+*S3.3 A note*
+
+- [ ] `GET /notes/{uid}`: the editor, first line as heading, list helpers, ticking by click and tap.
+- [ ] Saving, drafts, status line, conflict and deleted notices, cursor kept when newer text arrives.
+- [ ] Palette: colours, **All notes**, **Delete…**.
+
+*S3.4 A Focus*
+
+- [ ] Showing view: dial, pause, rows, done, "Run this again?", sound at zero.
+- [ ] Clocks: start, pause, one at a time, right after a locked phone, removed on signing out. The clock rules are pure functions with tests.
+- [ ] Editing view with the limits.
+- [ ] Focus settings kept with the account ([spec 9.5](01-server-specs.md#95-a-focus)): migration 0003, `focus` in the list reply, `PUT /api/v1/focus`, the form on the account page, the export. With tests, a case in the two-account test and in `scripts/contract.mjs`.
+
+*S3.5 The other pages*
+
+- [ ] `/`, `/download` (its "not out yet" state while `latest_app` is empty), `/guide`.
+- [ ] `/privacy` and `/terms` as drafts for **You** to approve (S6); the invitation page links to them.
+- [ ] Web app manifest and icons.
+
+*S3.6 On staging*
+
+- [ ] **You:** approve creating `desknotes-staging` and its secrets on Cloudflare.
+- [ ] Deploy to staging, and run the contract script against it.
+- [ ] Read the CPU time of a save, the list page and a note page: step S0 measured throw-away code.
+- [ ] **You:** check by hand on a desktop browser and an iPhone: Telex in a note and a Focus, ticking by tap, a clock across a locked screen, offline and back.
+
+Not in S3: pages for backups and deleted notes, sharing clocks between devices, admin pages (S4), a service worker.
+
+Done when: the by-hand cases of [design 13](02-design.md#13-testing) pass, and the pages match the mockups.
 
 **S4: admin pages**
 
-- [ ] Dashboard (with accounts by country and region), accounts, settings, log. Add the `ADMIN_EMAILS` secret. **Suspend** sets `suspended_at`, an admin's **Delete** sets `deleted_by`, and **New link** goes through the same `invites` table.
+In order, after S3.
 
-Done when: an admin can suspend an account, a changed interval is in the next reply's `X-Poll-Seconds`, and no admin page shows note text.
+*S4.1 Who gets in*
+
+- [ ] The `ADMIN_EMAILS` secret. Everyone else gets `404` on `/admin`.
+- [ ] A sign-in less than 12 hours old, from the time kept in the session cookie ([design 8.6](02-design.md#86-what-the-owner-can-see), proposed).
+
+*S4.2 Accounts*
+
+- [ ] **Invite**, with the link shown once; the list with search, filter and sort ([spec 10.2](01-server-specs.md#102-accounts)).
+- [ ] One account: **New link**, **Suspend**, **Reactivate**, **Revoke all tokens**, **Delete**, each confirmed and logged. **Suspend** sets `suspended_at`, an admin's **Delete** sets `deleted_by`, and **New link** goes through the same `invites` table.
+- [ ] `/admin/log`.
+
+*S4.3 Settings*
+
+- [ ] Each setting with its value, default and range, and the estimate of requests a day ([spec 10.3](01-server-specs.md#103-settings)).
+- [ ] The banner and contact address on the web pages; `notice`, `latest_app` and `min_app` in the list reply.
+
+*S4.4 Dashboard*
+
+- [ ] Health lines, numbers, accounts by country and region, app versions, the largest accounts, the link to Cloudflare with the free limits ([spec 10.1](01-server-specs.md#101-dashboard)).
+
+Done when: an admin can invite and suspend an account, a changed interval is in the next reply's `X-Poll-Seconds`, and no admin page shows note text or a title.
 
 ## 5. Phase D: release
 

@@ -14,7 +14,7 @@ The [spec](01-server-specs.md) says what the server does. This document says how
 | One person runs it | One deployable, one database, no servers to patch, nothing that needs on-call work |
 | Typed text must never be lost | Every replaced text that matters is kept; errors are reported so that clients retry |
 | The desktop app and the web page are built to one API | Paths, headers, replies and `ETag` behaviour are fixed by spec sections 6 and 8 |
-| Up to 50 accounts | Simple queries are enough. No cache layer, queue or sharding |
+| Tens of accounts, not thousands | Simple queries are enough. No cache layer, queue or sharding |
 
 ## 2. Key decisions
 
@@ -80,7 +80,8 @@ flowchart LR
 | Part | Choice | Does |
 |---|---|---|
 | Runtime | Cloudflare Workers, TypeScript (strict) | Everything that runs |
-| Routing and HTML | Hono **(proposed)**, with its escaping templates | The only runtime dependency |
+| Routing and HTML | Hono **(proposed)**, with its escaping templates | The server's only runtime dependency |
+| Browser code | TypeScript in `client/`, bundled by esbuild into `public/`; CodeMirror for typing a note | The note pages (section 4.7) |
 | Database | D1, plain SQL, Wrangler migrations | All state |
 | Encryption | Web Crypto, AES-256-GCM | Note text and titles, before they reach D1 (section 8.5) |
 | Location | `request.cf` | Country, region and city of each request (section 4.4) |
@@ -107,6 +108,7 @@ desknotes-server/
 │   ├── jobs/         daily clean-up
 │   ├── notes/        saving and pruning rules: no Cloudflare or Hono imports
 │   └── db/           all SQL, and the encryption of note text
+├── client/           the browser code of the note pages, bundled into public/ (step S3)
 ├── public/           styles, page scripts, list.js, focus.js, icons, manifest, _headers
 ├── scripts/          invite, seed, contract
 ├── tests/
@@ -206,13 +208,28 @@ Choices the spec leaves open, the simplest safe one each.
 |---|---|
 | Asking before something destructive | Revoke, **New account key** and **Sign out everywhere** show their warning in a `<details>` that must be opened before the button. No script and no dialog. **Delete account** asks for the word, in any case |
 | Token names | 1 to 32 characters, any script; line breaks and runs of spaces become one space |
-| After signing in | `/account`, until `/notes` exists (step S3) |
+| After signing in | `/account`, until `/notes` exists (step S3 changes it to `/notes`) |
 | Terms and Privacy Policy | The invitation page names them without links: the pages do not exist yet |
 | Suspended account | Signs in and out, downloads its data, deletes itself |
 | Deleting account | Sees the date, cancels (not after an admin's delete) and signs out. No export. The removal itself is the daily job (step S5) |
 | `GET /account/export` | The account (with its location), its computers without token hashes or ids, and every note without its text or title, with its number of backups |
 | Backups in the export | 5 at a time, oldest first: `?after=<last id>`, and `next` is `null` at the end |
 | Wrong `Origin` with a cookie | `403` |
+
+### 4.7 Note pages
+
+How [spec 9.3 to 9.5](01-server-specs.md#93-all-notes) is built, in step S3.
+
+| Topic | How |
+|---|---|
+| Who draws | The Worker sends the page with its data as JSON in a `<script type="application/json">`, escaped; the page's script draws it. Changes go through `/api/v1` with the cookie |
+| Focus cards | The list page reads and decrypts the text of Focus notes only, and sends it with the page, so a card needs no extra request. The API's list still never reads text |
+| Editor | CodeMirror 6, with the first line styled as the heading. A Focus is edited in a plain textarea |
+| Build | `npm run build` bundles `client/` with esbuild. `wrangler.jsonc` runs it (`build.command`) before `dev` and `deploy`. The bundles are not in git |
+| Editor's styles | CodeMirror adds a `<style>` element, which the policy of section 8.3 refuses. The note page gets a new nonce on every reply, allowed by `style-src` and given to the editor **(proposed: check in a browser first)** |
+| Kept in the browser | Drafts and Focus clocks under `{account}:…`, removed on signing out, as both hold note text |
+| Focus settings | On the account row, sent with the page. The account page changes them with a form, like its other actions; the app with `PUT /api/v1/focus` |
+| Shared rules | `list.js` and `focus.js` are plain scripts in `public/`, not bundled, so that the app can copy them |
 
 ## 5. Data model
 
@@ -311,6 +328,8 @@ CREATE TABLE admin_log (
 
 `migrations/0002_key_replaced_at.sql` adds `accounts.key_replaced_at TEXT`: when a one-time link last replaced the account key (8.6).
 
+`migrations/0003_focus_settings.sql` (step S3) adds `accounts.focus_minutes`, `focus_tasks` and `focus_chars`, all `INTEGER` and `NULL` while the default applies ([spec 9.5](01-server-specs.md#95-a-focus)). The choices are checked in code.
+
 - Every main query is served by a key or an index: token by hash, account by key hash, notes by `(account_id, uid)`, backups by `(account_id, note_uid)`.
 - `content` and `title` hold encrypted text, so SQL can copy them but not read them. That is why `chars` is stored. `size` counts what is stored, about a third more than the text.
 - Deleting an account row removes everything it owns through the cascades. `admin_log` has no foreign key on purpose, so the record stays.
@@ -365,7 +384,7 @@ save(account, uid, content, base_version, device, kind), at most 3 tries:
 
 Accepted looseness: the daily write count and the storage limit are read before the write, so parallel requests can pass them by a few. A refused or retried write may still be counted.
 
-Restoring a deleted note uses one conditional `UPDATE` with the same note count. Restoring a backup goes through `save` against the current version, with the backup forced.
+Version 1.0 has no restore: a deleted note comes back only when changed text is saved to it, and backups are read through the export.
 
 ### 6.2 Pruning
 
@@ -411,7 +430,7 @@ Age is handled by the daily job.
 
 ## 7. Sync
 
-- The list `ETag` is a hash of the whole reply, so a change to a note, a colour or a setting changes it. A note's `ETag` is its version. Cloudflare may make it weak (`W/"…"`) on the way out, so the server ignores `W/` when comparing.
+- The list `ETag` is a hash of the whole reply, so a change to a note, a colour, a setting or the Focus settings changes it. A note's `ETag` is its version. Cloudflare may make it weak (`W/"…"`) on the way out, so the server ignores `W/` when comparing.
 - An unchanged reply is a `304`. It saves bytes and client work, not a request: the quota counts it.
 - `X-Poll-Seconds` comes from `presence`. Writes to that table are throttled and capped (spec 8.2).
 - D1 read replication stays off, so a client always reads its own write.
@@ -425,7 +444,7 @@ Many people share one server and one database. Two things must hold: nobody reac
 | Who | Can reach | Cannot |
 |---|---|---|
 | Anyone on the internet | Public pages, `/signin`, `/invite`, `/health` | Any note, any account page, the database |
-| A computer with a token | One account's notes: list, read, save, colour, delete | Backups, export, the account page, admin pages, other accounts |
+| A computer with a token | One account's notes: list, read, save, colour, delete; its Focus settings | Backups, export, the account page, admin pages, other accounts |
 | A user signed in on the web | Everything of their own account | Other accounts |
 | An admin, on `/admin` | Accounts: email, state, location, counts, sizes. Invite, suspend, delete, settings | Note text and titles (but see 8.6) |
 | Someone with only a copy of the database | Email addresses, locations, counts, sizes, times | Note text and titles, which are encrypted; tokens and account keys |
@@ -456,9 +475,9 @@ D1 encrypts data at rest and in transit ([Cloudflare's page](https://developers.
 | Signing up uninvited | There is no sign-up. A link works once, for 7 days. Whoever opens it first gets the account, so it is sent only to that person |
 | Stolen token or key | Token: revoke it on the account page. Key: **New account key** signs out every browser. Admin: suspend, or revoke all tokens |
 | SQL injection | Values reach SQL only as bound parameters. No SQL is built from strings. A uid must match `[a-z0-9-]{1,36}` |
-| Script injected into a page | Note text only goes into a `<textarea>` or through escaping. No inline scripts; the Content Security Policy below refuses them |
+| Script injected into a page | Note text only goes into the editor, a `<textarea>`, `textContent` or escaped HTML, never into markup. No inline scripts; the Content Security Policy below refuses them |
 | Another website acting as the user | A state-changing request with a cookie, and the forms on `/signin` and `/invite`, must carry the server's own `Origin`; the cookie is `SameSite=Lax`. No CORS headers are sent, so other sites cannot read replies |
-| Flooding | Rate limit binding (120 a minute per account, by IP address before signing in), size, write and storage limits, account cap |
+| Flooding | Rate limit binding (120 a minute per account, by IP address before signing in), size, write and storage limits; accounts are made by hand |
 | A bad dependency | As few as possible, lockfile committed, Dependabot and `npm audit` |
 
 **Headers.** On every reply of the Worker: `Content-Security-Policy: default-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'`, `Strict-Transport-Security`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin`. Not `no-referrer`: under it a browser sends `Origin: null` with a form post, which the `Origin` check refuses. Static files do not pass through the Worker, so their headers are set in `public/_headers`; a test holds the two the same.
@@ -510,7 +529,7 @@ It is `TEXT` and not `BLOB` because D1 gives a `BLOB` back as a JavaScript array
 
 | Event | Do |
 |---|---|
-| A user's token or key leaks | Revoke the token or send a new link; check their backups |
+| A user's token or key leaks | Revoke the token or send a new link; the user checks their **Download my data** file |
 | `SESSION_SECRET` leaks | Replace it: every web session ends |
 | `NOTE_KEY_1` leaks | It opens only a copy of the database. Add the next key, re-encrypt, remove the old one |
 | The note key is lost | Nothing brings the text back. Users have only what is on their computers and in their downloads |
@@ -555,7 +574,7 @@ Assumed for each account: another device in use for 2 hours a day, and about 450
 - **Worst case for writes.** A save writes about 2 rows, and about 6 when it keeps a backup and prunes. If all 50 accounts used all 1 000 writes, that is 100 000 rows with saves that keep nothing and 300 000 with destructive edits: at or over the limit. Saves would then fail with `503` until 00:00 UTC, and computers would keep their text.
 - **Heaviest read.** The size pruning reads all of an account's backups. It runs only when a backup is added.
 - **Storage ceiling.** If every account filled its limits (7 MB), 50 accounts would use 350 MB.
-- **Levers without a new app release:** raise `poll_busy_seconds`, then `poll_quiet_seconds`; lower `max_writes_day` or `max_accounts`.
+- **Levers without a new app release:** raise `poll_busy_seconds`, then `poll_quiet_seconds`; lower `max_writes_day`; stop inviting.
 - **Move to Workers Paid** (9.2) when requests or rows written stay near the limit after those, CPU errors appear, or the database passes 350 MB.
 
 ### 9.1 Measured in step S0
@@ -844,7 +863,7 @@ One Cron Trigger at 03:00 UTC, all of it SQL so that it fits the CPU limit: note
 
 ### 12.2 Restore
 
-`wrangler d1 time-travel restore desknotes --timestamp=<time>` (or `--bookmark=`). It rewinds **every account**, so it is only for damage to everyone's data; one user's lost text is restored from their backups. Writes made after that point are gone. The restored text is still encrypted, so the key of that time is needed. Clients still hold their local copies, but send only text that was not yet saved. The drill is run once on staging before release (step S5).
+`wrangler d1 time-travel restore desknotes --timestamp=<time>` (or `--bookmark=`). It rewinds **every account**, so it is only for damage to everyone's data; one user's lost text is in their backups, which **Download my data** includes. Writes made after that point are gone. The restored text is still encrypted, so the key of that time is needed. Clients still hold their local copies, but send only text that was not yet saved. The drill is run once on staging before release (step S5).
 
 ### 12.3 Watching it
 
@@ -875,10 +894,10 @@ Domain rules are tested as plain functions. Everything with SQL or HTTP runs in 
 | Area | Cases |
 |---|---|
 | Isolation | two accounts: same uid, other account's backup id, export, tokens; nothing crosses; every route in the router has such a case; hostile strings in every input |
-| Accounts | invite and accept; a used, expired or replaced link; two accepts at once; opening a link without **Accept**; the account cap; each state and its effect on tokens and pages; delete, cancel, removal; a suspended account that deletes and cancels stays suspended; an admin's delete cannot be cancelled; sign out everywhere |
+| Accounts | invite and accept; a used, expired or replaced link; two accepts at once; opening a link without **Accept**; each state and its effect on tokens and pages; delete, cancel, removal; a suspended account that deletes and cancels stays suspended; an admin's delete cannot be cancelled; sign out everywhere |
 | Sign-in | wrong key; a key used as a token, and a token used as a key; a new key signs out other browsers; rate limit |
 | Save | create and repeated create; `ETag`/`304`; stale base makes one backup; identical text does nothing; blank unknown uid; the note and length limits, lowered limits, and revival; the title follows the text; `404` and `410`; line endings; 413, 415, 422 |
-| Limits | making and deleting notes over and over never removes a deleted note early and stops at 3 × `max_notes`; **Delete forever** makes room; the daily write limit and its reset at 00:00 UTC |
+| Limits | making and deleting notes over and over never removes a deleted note early and stops at 3 × `max_notes`; the daily write limit and its reset at 00:00 UTC |
 | History and pruning | every rule of spec 7.1 and its opposite; count, size and age; a flood of saves keeps each day's protected backup; newest never removed |
 | Concurrency | parallel saves to one note keep every replaced text; parallel creates never exceed either note count |
 | Security | every route without a credential; no token or key shown a second time; `Origin` check; a `DELETE` with a token and no content type works; hostile text is escaped; admin routes for a non-admin; headers on static files |
@@ -889,7 +908,8 @@ Domain rules are tested as plain functions. Everything with SQL or HTTP runs in 
 | Settings | bounds on the server; a change alters the list `ETag` |
 | Jobs | clean-up removes only what is due |
 | The app's contract | a script makes the desktop app's calls (paths, headers, `ETag` strings, `DELETE` with no body, the `409`, `413` and `429` replies) against a local server or staging. The daily write limit is checked on a local server only: it needs the database |
-| Scripts | list and Focus rules under Vitest |
+| Scripts | list, Focus and clock rules under Vitest |
+| Note pages | `main` first; a Focus card's task and progress; no page or route for backups or deleted notes; the nonce changes each time |
 | By hand | every form in a real browser; offline then reconnect on the web page; iPhone Safari with Telex; ticking by tap; accepting an invitation on an iPhone |
 
 ## 14. Risks

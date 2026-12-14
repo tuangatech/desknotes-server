@@ -31,7 +31,6 @@ const text = (maxLength: number): TextSetting => ({ type: "text", default: "", m
 const version: VersionSetting = { type: "version", default: "" };
 
 export const SETTINGS = {
-  max_accounts: number(50, 1, 1000),
   poll_busy_seconds: number(30, 15, 300),
   poll_quiet_seconds: number(300, 30, 3600),
   latest_app: version,

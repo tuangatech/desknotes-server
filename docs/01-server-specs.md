@@ -41,24 +41,25 @@ DeskNotes Community keeps small notes on your screen. People are invited, instal
 
 ## 2. The app
 
-The desktop app is for Windows and Mac, built with Tauri 2, in [tuangatech/desknotes](https://github.com/tuangatech/desknotes) (section 18). It is connected by pasting a token. The web page is the second client: it is how notes are read and edited on a phone, and the only place where backups are restored.
+The desktop app is for Windows and Mac, built with Tauri 2, in [tuangatech/desknotes](https://github.com/tuangatech/desknotes) (section 18). It is connected by pasting a token. The web page is the second client: it is how notes are read and edited on a phone. It does not show backups or deleted notes (section 9.2).
 
 ### 2.1 What it does
 
 - One small window per note, optionally always on top, with a tray icon.
 - The first line of a note is shown as its heading.
-- A Focus window shows each line as a task card with a countdown clock. Clocks and limit settings stay on each computer.
-- **All notes** lists the notes, opens and deletes them, and holds Settings (server address and token).
+- A Focus window shows each line as a task card with a countdown clock. Clocks stay on each computer. The Focus settings (section 9.5) belong to the account, and can be changed in the app too.
+- **All notes** lists the notes, opens and deletes them, and holds Settings (server address, token and Focus settings).
 - It keeps a local copy of every note, so it works offline and sends the text later.
 - The token is kept in the Windows Credential Manager or the macOS Keychain. All requests are made from Rust.
 - While it runs, also with every window hidden, it asks for the list of notes on a timer the server sets and when a window becomes active (sections 8.1 and 8.2). It fetches only notes whose version changed. Note windows have no timer of their own.
 
 ### 2.2 With the server
 
-- It calls `/api/v1/notes` (section 6), sending `User-Agent`, `X-Client` (an id it made once) and `X-Active` (section 8.2), and reads `account`, `client` and `X-Poll-Seconds`.
+- It calls `/api/v1/notes` (section 6), sending `User-Agent`, `X-Client` (an id it made once) and `X-Active` (section 8.2), and reads `account`, `client`, `focus` and `X-Poll-Seconds`.
 - It takes `max_notes` and `max_note_chars` from the server (section 8.3).
-- It names the reason when a save is refused: note limit, **Account storage full**, **Too many deleted notes** (delete some forever on the web page) or **Daily limit reached**. After the daily limit it stops saving only, and keeps reading.
-- It links to the web page (`/notes`, `/backups/{id}`), to `/account` for **Get a token**, and to its own releases page.
+- It takes the Focus settings from the list reply and keeps them for when it is offline. Changing them needs the server.
+- It names the reason when a save is refused: note limit, **Account storage full**, **Too many deleted notes** (they are removed after `deleted_days`) or **Daily limit reached**. After the daily limit it stops saving only, and keeps reading.
+- It links to the web page (`/notes`), to `/account` for **Get a token**, and to its own releases page.
 - The service's address is filled in. The field stays, for a local server.
 - It shows the server's notice and offers an update (section 8.3).
 
@@ -97,7 +98,6 @@ There is no self sign-up. An admin makes each account.
 - A link works once, for 7 days. Only the button uses it up, so a mail scanner that opens the link does not.
 - The code is after the `#`, which browsers do not send, so it stays out of request logs. The page's script puts it in the form that **Accept** sends.
 - **Lost key:** the person asks for a **New link**. Using it replaces the key and signs out every browser. Computer tokens keep working until revoked, and the account's state does not change.
-- No more than `max_accounts` accounts, invited ones included.
 - The first account: `npm run invite -- --url https://<domain> you@example.com` writes the invitation to the database with `wrangler` and prints the link.
 
 The email address is for the admin to know who is who. It is stored in lowercase, one account each, and only an admin can set it.
@@ -110,7 +110,7 @@ The email address is for the admin to know who is who. It is stored in lowercase
 | Looks like | `dnk_` and 32 random bytes in base64url | `dn_` and 32 random bytes in base64url |
 | Made | by accepting an invitation, or **New account key** on the account page | on the account page, with a name ("Work laptop") |
 | Shown | once | once |
-| Reaches | everything of the account | list, read, save, colour and delete notes |
+| Reaches | everything of the account | list, read, save, colour and delete notes; the Focus settings |
 
 - Only SHA-256 hashes are stored.
 - The key is typed only on `/signin`. The API never accepts it as a token. The session lasts 30 days and is renewed when used, so a phone in use stays signed in.
@@ -141,13 +141,13 @@ Removal takes the account's notes, backups and tokens. It leaves D1's restore hi
 | Backups of one note | **20** | `max_backups` | the oldest are removed (section 7.4) |
 | Deleted notes | kept **7 days**, never removed early to make room | `deleted_days` | removed for good after that |
 | Notes in all, deleted ones included | 3 × `max_notes` | no | `409 {"error": "too many deleted notes"}` |
-| Saves, colour changes and deletes | **1 000** a day (UTC) | `max_writes_day` | `429 {"error": "daily limit reached"}` with `Retry-After: 3600` |
+| Saves, colour changes, deletes and Focus setting changes | **1 000** a day (UTC) | `max_writes_day` | `429 {"error": "daily limit reached"}` with `Retry-After: 3600` |
 | Text of all notes, deleted ones included | 2 MB | `note_storage_mb` | `413 {"error": "account storage full"}` for a save that would grow it |
 | Backups of one account | 5 MB | `backup_storage_mb` | the oldest are removed |
 | Tokens | 10 | no | the account page says so |
 | Requests | 120 a minute, counted loosely ([design, section 9.1](02-design.md#91-measured-in-step-s0)) | no | `429` with `Retry-After` |
 
-Deleted notes are not removed early because a stolen token, or a faulty client, could make and delete throwaway notes until the real ones were gone, backups included. **Delete forever**, on the web page, makes room.
+Deleted notes are not removed early because a stolen token, or a faulty client, could make and delete throwaway notes until the real ones were gone, backups included. So at the limit, a new note waits until the oldest deleted one is removed.
 
 The daily limit keeps one account from using up the day's database writes for everyone. It does not protect the daily request quota, as a refused request still counts (section 11).
 
@@ -159,7 +159,7 @@ The schema is in the [design, section 5](02-design.md#5-data-model). These rules
 
 - Every accepted account has a note `main` that cannot be deleted and is always of kind `note`. The app relies on this.
 - Times are UTC text, `YYYY-MM-DD HH:MM:SS`. The app reads this form.
-- A backup is never changed, only removed: by its owner, by pruning, or with its note.
+- A backup is never changed, only removed: by pruning, or with its note or account.
 - Note text and titles are encrypted before they are stored ([design, section 8.5](02-design.md#85-encryption-of-note-text)). Re-encrypting with a new key is the one thing that rewrites a backup, and its text stays the same.
 
 ## 6. API
@@ -179,11 +179,12 @@ The schema is in the [design, section 5](02-design.md#5-data-model). These rules
 
 | Call | Send | Success |
 |---|---|---|
-| `GET /api/v1/notes` | optional `If-None-Match` | `200 {account, client, notes: [{uid, title, version, updated_at, device, color, kind}]}` with `ETag`, or `304` |
+| `GET /api/v1/notes` | optional `If-None-Match` | `200 {account, client, focus, notes: [{uid, title, version, updated_at, device, color, kind}]}` with `ETag`, or `304` |
 | `GET /api/v1/notes/{uid}` | optional `If-None-Match: "<version>"` | `200 {content, version, updated_at, device, kind}` with `ETag: "<version>"`, or `304` |
 | `PUT /api/v1/notes/{uid}` | `{content, base_version, device, kind?}` | `200 {version, updated_at, conflict, backup_id}` |
 | `PATCH /api/v1/notes/{uid}` | `{color}` | `200 {color}` |
 | `DELETE /api/v1/notes/{uid}` | nothing | `200 {"deleted": true}` |
+| `PUT /api/v1/focus` | `{minutes, tasks, chars}` | `200 {minutes, tasks, chars}` |
 
 **The list** holds the notes that are not deleted, newest change first.
 
@@ -191,6 +192,7 @@ The schema is in the [design, section 5](02-design.md#5-data-model). These rules
 |---|---|
 | `account` | The account's id. The app uses it to notice that a token belongs to another account |
 | `client` | Settings for the app (section 8.3) |
+| `focus` | The account's Focus settings, `{minutes, tasks, chars}` (section 9.5), always all three |
 | `title` | First non-blank line, whitespace collapsed, cut to 60 characters (`…` as the last), or `""`. Worked out when the text is saved |
 | `color`, `kind` | On every entry; `color` is a string or `null` |
 
@@ -224,7 +226,7 @@ The exact words `no such note` matter: the app treats that `404` as "gone" and a
 | Blank text, unknown uid, `base_version` above 0 | `404 {"error": "no such note"}` |
 | Would be one note over `max_notes` | `409 {"error": "note limit reached"}` |
 | Would be one note over 3 × `max_notes`, deleted ones included | `409 {"error": "too many deleted notes"}` |
-| Over `max_writes_day`, also for a colour change or delete | `429 {"error": "daily limit reached"}`, `Retry-After: 3600` |
+| Over `max_writes_day`, also for a colour change, delete or Focus setting change | `429 {"error": "daily limit reached"}`, `Retry-After: 3600` |
 | Would grow the account past 2 MB | `413 {"error": "account storage full"}`. The app keeps the text |
 | Changed text to a deleted note | Brings it back, even above `max_notes` |
 | Stale `base_version` and a backup was made | `conflict: true`, `backup_id: N` |
@@ -236,7 +238,9 @@ A save never fails because of another device.
 
 `color` is 1 to 20 lowercase letters `a-z`; anything else, `null` included, is `422`. The server keeps no palette. A colour change is **not an edit**: `version`, `updated_at`, `device`, list order and backups stay. Deleted note: `410`. Unknown uid: `404`, and nothing is created.
 
-Delete is a soft delete. Repeating it, or naming an unknown uid, also answers `200`, so a lost reply can be retried. `main`: `403`. **Delete forever** exists on the web page only.
+`PUT /api/v1/focus` needs all three values, each one of the choices of section 9.5, or it is `422`. It takes the headers and `Origin` rule of the other `PUT`s, and counts as a write.
+
+Delete is a soft delete. Repeating it, or naming an unknown uid, also answers `200`, so a lost reply can be retried. `main`: `403`. Nothing removes a note for good on request: the daily job does, after `deleted_days` (section 12).
 
 ## 7. Saving rules
 
@@ -278,8 +282,6 @@ Without pruning, one account could fill the database that everyone shares.
 - To meet the count or size rule, remove the oldest unprotected backups first, then the oldest protected ones.
 - A note's newest backup is never removed.
 - Count and size are applied in the batch that adds a backup; age by the daily job.
-
-The web page says that old backups are removed automatically.
 
 ## 8. What clients rely on
 
@@ -333,7 +335,7 @@ A change can only come from another device, and only while someone is using it. 
 
 **In use** means that a window has just become active, or a note was saved. A computer that only runs, or sits locked with a window in front, does not count.
 
-- The app sends `X-Client`, a random id it made once, and `X-Active: 1` with the first request after one of its windows becomes active. A save, colour change or delete counts by itself.
+- The app sends `X-Client`, a random id it made once, and `X-Active: 1` with the first request after one of its windows becomes active. A save, colour change, delete or Focus setting change counts by itself.
 - "Another device" is any other `X-Client`: a second computer, or the web page on a phone.
 - `X-Active: 1` is sent until a request carrying it has been answered with something other than `401`, `429` or `5xx`, so a failed request does not lose it. A refused write does not count as use.
 - A reply with a shorter `X-Poll-Seconds` than the wait already running starts the wait again.
@@ -366,14 +368,16 @@ Until it has read them, the app uses these defaults. The server sends no address
 
 ## 9. Web pages
 
-Server-rendered pages with a little script, usable at 320 px wide and on a desktop. Own stylesheet, no CDN. Light and dark follow the system.
+Server-rendered pages with a little script, usable at 320 px wide and on a desktop. Own stylesheet, no CDN. The pages follow the system's light or dark setting; a note keeps its own colour in both.
+
+The note pages look and work like the desktop app. Mockups: [All notes](mockups/1-all-notes.png), [a note](mockups/2-note.png), [a Focus](mockups/3-focus.png), [editing a Focus, and the menu](mockups/4-edit-and-menu.png), [the colours](mockups/5-colours.png). The other pages: [homepage](mockups/6-home.png), [download](mockups/7-download.png), [invitation and sign-in](mockups/8-sign-in.png), [account](mockups/9-account.png), [guide and privacy](mockups/10-guide-privacy.png), [dark](mockups/15-dark.png).
 
 ### 9.1 Public
 
 | Page | Shows |
 |---|---|
 | `/` | The homepage (below). Signed in: redirects to `/notes` |
-| `/download` | Windows and Mac installers (latest release of the app's repository), what the unsigned-app warnings look like and how to get past them |
+| `/download` | Windows and Mac installers (latest release of the app's repository) with the version from `latest_app`, what the unsigned-app warnings look like and how to get past them. While `latest_app` is empty, it says instead that the apps are not out yet, and links to the notes |
 | `/guide` | How to start, using notes, using the phone, questions and fixes |
 | `/privacy`, `/terms` | Plain-language pages |
 | `/invite` | Accept an invitation (section 4.1) |
@@ -387,52 +391,93 @@ Server-rendered pages with a little script, usable at 320 px wide and on a deskt
 4. What it is not: not end-to-end encrypted; free and best effort.
 5. Links: guide, the app's source code and problem reports on GitHub, privacy, terms.
 
-**Guide** topics: connect a computer with a token; a lost account key; add the web page to an iPhone home screen; lists and checkboxes; Focus; get back replaced text; "my note did not update" and "token refused"; download or delete your data.
+**Guide** topics: connect a computer with a token; a lost account key; add the web page to an iPhone home screen; lists and checkboxes; Focus; find replaced or deleted text in your download; "my note did not update" and "token refused"; download or delete your data.
 
 ### 9.2 Signed in
 
-After the first sign-in, `/notes` shows a **Get started** panel with the three steps until the first computer has connected.
+After signing in, the browser is on `/notes`. Until the first computer has connected, it shows a **Get started** panel with the three steps.
 
 | Page or action | Shows / does |
 |---|---|
-| `GET /notes` | Notes, newest change first: title, time, device, **Focus** label. **+ New** (hidden at the note limit), **Show deleted** |
-| `GET /notes/new` | Redirects to a new uid. Nothing is stored until something is typed |
-| `GET /notes/{uid}` | Editor, status line, **Delete** (not on `main`), backups |
-| `POST /notes/{uid}/delete`, `/restore`, `/purge` | Delete, restore (refused at the note limit), delete forever (deleted notes only) |
-| `POST /notes/{uid}/backups/delete-all` | Delete that note's backups |
-| `GET /backups/{id}`, `POST /backups/{id}/restore`, `/delete` | Read one backup; make it the note's text; delete it. Another account's id is `404` |
-| `GET /account` | computers with **Revoke**, **Make a token**, **New account key**, storage used, **Download my data**, **Sign out everywhere**, **Delete account** |
-| `GET /account/export` | What there is to download: the account (its location included) and every note, deleted ones too, without text |
+| `GET /notes` | All notes (9.3) |
+| `GET /notes/new`, `?kind=focus` | Redirects to a new uid, for a note or a Focus. Nothing is stored until something is typed |
+| `GET /notes/{uid}` | One note (9.4) or one Focus (9.5) |
+| `GET /account` | computers with **Revoke**, **Make a token**, **New account key**, Focus settings (9.5), storage used, **Download my data**, **Sign out everywhere**, **Delete account** |
+| `GET /account/export` | What there is to download: the account (its location and Focus settings included) and every note, deleted ones too, without text |
 | `GET /account/export/notes/{uid}` | One note with its text |
 | `GET /account/export/notes/{uid}/backups?after=<id>` | That note's backups, 5 at a time |
+
+The note pages save, colour and delete through the API (section 6), with the session cookie.
+
+**No backups or deleted notes on the web page.** It does not list, restore or remove them. They are still kept (sections 7 and 12), and **Download my data** includes them.
 
 **Download my data** is put together in the browser from the three export calls, to stay within the CPU limit, and saved as one JSON file. It waits when told `429`. The calls take the session cookie only, never a token, and work for a suspended account, which the API refuses.
 
 Actions that destroy something ask for confirmation. Deleting the account asks the user to type the word "delete".
 
-**Note page**
+Times are shown in the viewer's own time zone: the time of day for today, otherwise the date.
 
+### 9.3 All notes
+
+- A header: **Notes**, **+ New** (**New note** or **New focus**; not offered at the note limit) and a person icon that opens `/account`.
+- One column of cards, each in its note's colour. **`main` is first**, marked **Main**; the others follow, newest change first.
+- A note's card shows its title and time.
+- A Focus card has a dotted paper. It shows the task it is at (the one whose clock runs or is paused, else the first not done, else "All done"), the time, and a bar with "2 of 4".
+- A card with text not yet sent says **Not saved**.
+- Under the cards, how many of the allowed notes are in use: "5 of 7 notes".
+
+### 9.4 A note
+
+- The whole page is the note's paper. The header has **All notes**, **+** (a new note) and a palette button.
+- **The first line is the heading.** It is one plain-text editor, never HTML.
+- The palette button opens the **7 colours** (yellow, green, pink, purple, blue, gray, charcoal), **All notes** and **Delete…**. A note with no colour, or a name the page does not know, is blue. A colour picked before the note is first stored is sent after that save.
+- **Delete…** (not on `main`) asks first, and says that the note cannot be brought back here. It sends unsent text, then deletes and returns to the list.
+- A status line: "Saved · just now", "Unsaved changes", "Not saved, retrying…", "Signed out", "Too long to save" over `max_note_chars`. The page never cuts text.
 - While visible it follows sections 8.1 and 8.2.
-- One large textarea. It says "Too long to save" over `max_note_chars` and never cuts text. Status: "Saved · just now", "Unsaved changes", "Not saved, retrying…", "Signed out".
-- Drafts in `localStorage` under `{account}:{uid}`, pushed when the page returns, when it goes online, and by the list page (which marks them **Unsaved**). A draft is removed once saved; signing out sends and then removes them.
+- Drafts are kept in `localStorage` under `{account}:{uid}`, pushed when the page returns, when it goes online, and by the list page. A draft is removed once saved; signing out sends and then removes them.
 - On `pagehide` or a hidden tab, one `fetch(…, {keepalive: true})` (only for bodies under 60 KB).
-- A conflict shows a notice with a link to the backup.
-- A deleted note is read-only, with **Restore** and **Delete forever**. **Delete** sends unsent text first.
-- **Backups (N)**: time, device, character count and first line. Each backup stores its count and its title, so the list never reads whole notes.
+- A conflict shows a notice: the other text was replaced, and is kept for a while and included in **Download my data**.
+- A note that was deleted elsewhere says so, and cannot be edited. Unsent text brings it back (section 6.4).
 
-**Typing helpers** (the same files the app uses)
+**Typing helpers** (the rules of `list.js`, which the app uses too)
 
 - Lists continue on Enter (`-`, `*`, `•`, `1.`, `1)`, `[ ]`); Enter on an empty item ends the list; Tab and Shift+Tab indent list lines. Vietnamese Telex and other IME input are left alone while composing.
-- A tap or click on `[ ]` ticks it without opening the phone keyboard.
-- A Focus stops typing and pasting at 3 tasks of 30 characters. The server never cuts or refuses text for these limits.
+- A tap or click on `[ ]` ticks it, and again unticks it, without opening the phone keyboard.
+
+### 9.5 A Focus
+
+A Focus is a short task list: one task a line. It has two views.
+
+**Showing** (the usual one)
+
+- The header: **All notes**, a bar with "2 of 4 done", **+** (a new Focus), a pencil and the palette button.
+- The task whose clock runs or is paused is at the top, with a large dial and the time left. The dial pauses it and goes on. The last tenth of the time is shown in red.
+- The other tasks are rows: a circle that marks the task done, its text, and a play button. A done task has a filled check and its text crossed out; pressing the check asks "Run this again?".
+- One clock runs at a time, over all Focus notes. At zero the task is ticked, and a sound plays if the page is open.
+- Marking and unmarking change the note's text (`[x]`), so they are saved like typing.
+
+**Editing** (the pencil; a new Focus starts in it)
+
+- The tasks as plain text, with the length of the current line and the number of tasks: "25 / 30", "4 / 4 tasks". The check button or Esc finishes.
+- Typing and pasting stop at the limits (`focus.js`). Text that is already longer, from elsewhere, may be shortened or ticked, never cut.
+
+**Clocks are kept in the browser** that started them, under the account id, and removed on signing out. They are not sent to the server, so a task started on a phone does not show as running on a computer. A clock is worked out from its end time, so it is right after the phone was locked; a task whose time ran out is ticked when its Focus is next on screen.
+
+**Focus settings** belong to the account, so every computer and phone has the same. They are changed on the account page or in the app:
+
+| Setting | Choices | Default |
+|---|---|---|
+| Task time | 10, 15, 20, 30 minutes | 20 |
+| Tasks in a Focus | 3, 4, 5 | 3 |
+| Characters in a task | 20, 30, 40 | 30 |
+
+A change reaches other devices the next time they read the list. A new time is for clocks not yet started: a running or paused one keeps its length. A lower limit cuts no text. The server stores these and never applies them to a note's text.
 
 **On an iPhone:** a web app manifest and `apple-touch-icon` for **Add to Home Screen**. The page does not open without a signal (no service worker in version 1).
 
-Times are shown in the viewer's own time zone. Not on the web page in version 1: making a Focus, clocks, colours.
-
 ## 10. Admin pages
 
-Under `/admin`, for signed-in accounts whose email is in `ADMIN_EMAILS`. Everyone else gets `404`. **No admin page shows the text or title of a note.**
+Under `/admin`, for signed-in accounts whose email is in `ADMIN_EMAILS`. Everyone else gets `404`. **No admin page shows the text or title of a note.** Mockups: [dashboard](mockups/11-admin-dashboard.png), [accounts](mockups/12-admin-accounts.png), [one account](mockups/13-admin-account.png), [settings and log](mockups/14-admin-settings-log.png).
 
 | Page | For |
 |---|---|
@@ -448,14 +493,13 @@ Under `/admin`, for signed-in accounts whose email is in `ADMIN_EMAILS`. Everyon
 | Line | Warning when | Suggested action |
 |---|---|---|
 | Database size (of 500 MB; D1 reports it with every query) | over 350 MB | lower the storage limits, or move to Workers Paid |
-| Accounts (of `max_accounts`) | over 90% | raise the cap if the lines above allow it |
 | Last daily job | older than 2 days | check the Cron Trigger |
 
 **Numbers:** accounts (all, and by state), new in 7 and 30 days, active in 1, 7 and 30 days, computers connected (Windows and Mac), notes, Focus notes, storage used. Accounts by country and region.
 
 **Lists:** app versions in use; the 10 accounts using the most storage.
 
-Requests, errors and CPU time are not shown here in version 1.0: the page links to Cloudflare's dashboard, which has them. Look there weekly at first.
+Requests, rows read and written, errors and CPU time are not shown here in version 1.0: the page links to Cloudflare's dashboard, which has them, and states the free plan's daily limits beside the link. Look there weekly at first.
 
 ### 10.2 Accounts
 
@@ -469,7 +513,6 @@ Each shows its value, default and allowed range.
 
 | Group | Setting | Default |
 |---|---|---|
-| Accounts | `max_accounts` | 50 |
 | Sync (section 8.2) | `poll_busy_seconds` (15 to 300) | 30 |
 | | `poll_quiet_seconds` (30 to 3600) | 300 |
 | App (section 8.3) | `latest_app`, `min_app` | none |
@@ -482,7 +525,9 @@ Each shows its value, default and allowed range.
 | | `deleted_days` (1 to 30) | 7 |
 | | `note_storage_mb` (1 to 20): text of all notes, per account | 2 MB |
 | | `backup_storage_mb` (1 to 50): backups, per account | 5 MB |
-| | `max_writes_day` (100 to 20 000): saves, colour changes and deletes, per account | 1 000 |
+| | `max_writes_day` (100 to 20 000): saves, colour changes, deletes and Focus setting changes, per account | 1 000 |
+
+On the page, `latest_app` reads "Offer an update to apps older than" and `min_app` "Say an update is needed to apps older than". `latest_app` also decides what `/download` shows (section 9.1).
 
 Under these the page estimates requests a day for the computers now connected, so the effect of a change is seen before saving it.
 
@@ -505,13 +550,14 @@ The measures behind these are in the [design, section 8](02-design.md#8-security
 **Not protected**, and said plainly on the privacy page:
 
 - Notes are not end-to-end encrypted. They are stored encrypted, but whoever runs the server, and Cloudflare, can still read them. Do not keep passwords in notes.
+- Text you erase stays in the note's backups until pruning removes it (section 7.4), which for a note's newest 3 is as long as the note. The web page has no way to remove it sooner.
 - The address is public. Anyone, including an account with a faulty client or a stolen token, can use up the free daily request quota, which stops the server until 00:00 UTC. A refused request still counts, so nothing in the Worker prevents this. A Cloudflare rate limiting rule on the domain may stop a sharp flood before it reaches the Worker (to check in step S6); on the free plan there is one rule, by IP address over 10 seconds, and it would not stop a slow, steady client.
 
 ## 12. Backups and recovery
 
 | Layer | Covers | Kept |
 |---|---|---|
-| `backups` table | One user's overwritten or wiped text; restored by the user | Section 7.4 |
+| `backups` table | One user's overwritten or wiped text; the user finds it in **Download my data** and copies it back | Section 7.4 |
 | D1 Time Travel (built in) | The whole database | 7 days on the free plan, 30 on Workers Paid |
 
 Note text in both is encrypted with the server's note key: without that key neither can be read.
@@ -528,7 +574,7 @@ See the [design, section 11](02-design.md#11-deployment).
 
 ## 14. Free plan budget
 
-The free plan is enough for 50 accounts in ordinary use, by estimate. It is not if many of them use all their daily writes. Figures and what to do near a limit: [design, section 9](02-design.md#9-capacity-and-cost). If use outgrows it, Workers Paid starts at $5 a month ([design, section 9.2](02-design.md#92-the-paid-plan)).
+The free plan is enough for 50 accounts in ordinary use, by estimate. It is not if many of them use all their daily writes. Nothing limits the number of accounts: invitations are made by hand, and whoever runs the server watches Cloudflare's figures and moves to the paid plan when they come near the limits. Figures and what to do near a limit: [design, section 9](02-design.md#9-capacity-and-cost). If use outgrows it, Workers Paid starts at $5 a month ([design, section 9.2](02-design.md#92-the-paid-plan)).
 
 ## 15. Running it alone, with little money
 
@@ -537,8 +583,8 @@ The free plan is enough for 50 accounts in ordinary use, by estimate. It is not 
 | Own a domain from the first day (about $10 a year) | The app stores the server address. Moving from a free `workers.dev` address later would break every user's setup. Google sign-in (section 19) also needs one to show the app's name |
 | No passwords, email or payments | Nothing to reset, bounce or refund |
 | Invite people yourself | No mail service and no sign-up abuse. A lost key is the one thing that needs you |
-| Everything self-service: tokens, restore, export, delete | No support requests for routine things |
-| Settings the server sends, account cap, banner | Handle load and news without releasing the app |
+| Everything self-service: tokens, export, delete | No support requests for routine things |
+| Settings the server sends, banner | Handle load and news without releasing the app |
 | App offers the new version (`latest_app`) | Otherwise old versions have to be supported for ever |
 | Support through Issues and Discussions on the app's repository | Free, public, and users answer each other |
 | GitHub Actions and Releases for builds and downloads | Free for the public app repository. The private server repository has GitHub's free monthly minutes, enough for its tests |
@@ -562,6 +608,7 @@ Version 1.0 is the server and its web pages; the steps to it are in the [impleme
 
 | Feature | What it needs |
 |---|---|
+| Backups and deleted notes on the web page: read, restore, remove for good | Pages for them, and a restore that forces a backup |
 | Dashboard charts, with requests, errors and CPU time | A `daily_stats` table written by the daily job; Cloudflare's [GraphQL Analytics API](https://developers.cloudflare.com/analytics/graphql-api/tutorials/querying-workers-metrics/) with a read-only token |
 | Deactivate account (the user switches it off, and signing in turns it back on) | A `deactivated_at` column, a button on the account page |
 | Weekly export of the database to R2, kept 4 weeks | A Workflow that calls D1's export API ([example](https://developers.cloudflare.com/workflows/examples/backup-d1/)), a private bucket, a token. D1 answers no queries during an export, so run it at a quiet hour. Removed data then lasts up to 6 weeks, and the privacy policy changes |
@@ -621,7 +668,7 @@ Not built in version 1. It is for when there are many more users and inviting by
 - Server-side authorization code flow with `state`, `nonce` and PKCE. Scopes: `openid email` only.
 - The ID token comes straight from Google's token endpoint over HTTPS; check `iss`, `aud`, `exp`, `nonce` and `email_verified`.
 - An account is identified by Google's `sub`, not by the email address, which can change.
-- With self sign-up, a first sign-in creates the account if registration is open and there are fewer than `max_accounts`.
+- With self sign-up, a first sign-in creates the account if registration is open. Version 1 has no limit on the number of accounts, so decide then whether self sign-up needs one.
 
 ### 19.2 Accounts made before
 
@@ -664,7 +711,8 @@ The user clicks **Sign in with browser**, signs in with Google and presses **All
 | # | Question | Assumed here |
 |---|---|---|
 | 1 | Which domain? Needed before release, and it becomes the app's default | To be chosen |
-| 2 | Are these limits right (20 000 characters a note, 20 backups, deleted notes for 7 days)? The owner set 7 notes, 1 000 writes a day and 50 accounts on 2026-12-14 | Yes |
+| 2 | Are these limits right (20 000 characters a note, 20 backups, deleted notes for 7 days)? The owner set 7 notes and 1 000 writes a day, and no limit on accounts, on 2026-12-14 | Yes |
 | 3 | Are the app's identifier and keychain names (2.4) right? | Yes |
 | 4 | A save of 100 000 characters is over the free plan's CPU limit at times ([design, section 9.1](02-design.md#91-measured-in-step-s0)). Lower the top of the `max_note_chars` range to 50 000? | Kept at 100 000; the default is 20 000 |
 | 5 | Promise deletion within 7 weeks from the start, so that moving to Workers Paid changes nothing for users? | No: 3 weeks while on the free plan |
+| 6 | Add an **Erase backups and deleted notes** button to the account page? It would show neither, and give a way to remove erased text (section 11) | No |
