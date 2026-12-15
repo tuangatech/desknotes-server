@@ -166,7 +166,7 @@ describe("a database error", () => {
 });
 
 describe("the log line", () => {
-  it("has the route, status, account and location, and nothing private", async () => {
+  it("has the route, status and account, and no location or anything private", async () => {
     const log = vi.spyOn(console, "log").mockImplementation(() => {});
     const user = await newAccount();
     await user.put("secret-uid", "secret text", 0, {}, {
@@ -181,11 +181,8 @@ describe("the log line", () => {
       status: 200,
       ms: expect.any(Number),
       account: user.id,
-      country: "VN",
-      region: "Hanoi",
-      city: null,
     });
-    for (const secret of [user.token, "203.0.113.9", "secret text", "secret-uid"]) expect(line).not.toContain(secret);
+    for (const secret of [user.token, "203.0.113.9", "secret text", "secret-uid", "VN", "Hanoi"]) expect(line).not.toContain(secret);
   });
 
   it("never carries the address asked for", async () => {

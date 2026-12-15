@@ -219,7 +219,7 @@ Why it is part of how the service works, not only clean-up: the note limit count
   4. Backups older than 90 days, keeping the newest 3 of each note.
   5. Accounts with no note text that have not been seen for 90 days.
   6. Accounts past `delete_after`: their backups in chunks, then notes, tokens, invitations, presence, and last the account row.
-  7. Sign-out records past their expiry: added with S5.7.
+  7. Sign-out records past their expiry (S5.7).
 - [x] **The budget.** A free-plan invocation may make a limited number of D1 calls (50 subrequests, to check) and 10 ms of CPU, and the job is all SQL. The run stops cleanly after `MAX_ROUNDS` rounds, leaving the rest for the next night. **Measured on staging on 2026-12-15** with a backlog of 1 500 backups and a deleted note: 3 rounds, 7 ms CPU, 139 ms wall time, outcome ok. As each round adds CPU time against a limit of 10 ms, the cap is **6** (3 000 rows a statement a night). Revisit it if a night ever stops early on a real backlog.
 - [x] **`daily_job_at` is written last, and only when every step ran to its end.** A run that stopped at its budget leaves it alone, so the dashboard's "older than 2 days" warning stays true. The next night carries on.
 - [x] One log line with counts only: no id, address or text.
@@ -258,9 +258,9 @@ Why it is part of how the service works, not only clean-up: the note limit count
 
 *S5.7 Small fixes from the review*
 
-- [ ] **The log line without location.** `src/http/log.ts` stops writing country and region: with the account id on every request, 7 days of lines were a location history, against [design 4.4](02-design.md#44-where-users-are). The privacy page loses "also in the server's log". Tests: the line holds no location.
-- [ ] **Signing out ends the session on the server** ([design 4.2](02-design.md#42-credentials)). Migration 0004 `revoked_sessions (account_id, signed_in_at, expires_at)`; `POST /logout` adds a row; the query that reads the account on every request also tests for it. Tests: a copied cookie fails after sign-out, a later sign-in works, **Sign out everywhere** still works.
-- [ ] **The session key is imported once** per Worker instance and kept, as the note keys are (`src/auth/session.ts`).
+- [x] **The log line without location.** `src/http/log.ts` stops writing country and region: with the account id on every request, 7 days of lines were a location history, against [design 4.4](02-design.md#44-where-users-are). The privacy page loses "also in the server's log". Tests: the line holds no location.
+- [x] **Signing out ends the session on the server** ([design 4.2](02-design.md#42-credentials)). Migration 0004 `revoked_sessions (account_id, signed_in_at, expires_at)`; `POST /logout` adds a row; the query that reads the account on every request also tests for it. Tests: a copied cookie fails after sign-out, a later sign-in works, **Sign out everywhere** still works. Built: the row's `expires_at` is 30 days after the sign-out, and the job removes it (step 7). **Before the next deploy to staging: apply migration 0004 there first** (`wrangler d1 migrations apply DB --remote --env staging`), or every signed-in request fails.
+- [x] **The session key is imported once** per Worker instance and kept, as the note keys are (`src/auth/session.ts`).
 - [x] The design and plan match what was built (this change of 2026-12-15).
 
 Done when: staging has been restored, the replies to a used-up quota are written into design 12.4, the daily job has run on staging and the dashboard shows it, a copy exported from staging decrypts with its key, and the key rotation has been tried once.

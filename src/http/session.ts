@@ -19,7 +19,7 @@ export async function sessionOf(c: Context<AppEnv>): Promise<SignedIn | null> {
   const value = cookieValue(c.req.header("Cookie"));
   const session = value ? await openSession(c.env.SESSION_SECRET, value) : null;
   if (!session) return null;
-  const owner = await findAccount(c.env.DB, session.account);
+  const owner = await findAccount(c.env.DB, session.account, session.signedInAt);
   // Signing out everywhere and a new key raise the version, which ends older cookies.
   if (!owner || owner.status === "invited" || owner.session_version !== session.version) return null;
   return { session, owner };

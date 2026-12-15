@@ -239,7 +239,7 @@ sitePages.get("/privacy", openToAll, async (c) => {
       ],
       [
         "What we do not keep",
-        html`<p>No IP address: the location is worked out from it and only the location is kept, also in the server’s log. No name, no photo, no password. No advertising and no tracking.</p>`,
+        html`<p>No IP address: the location is worked out from it and only the location is kept. No name, no photo, no password. No advertising and no tracking.</p>`,
       ],
       [
         "In your browser",

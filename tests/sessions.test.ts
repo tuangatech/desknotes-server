@@ -28,6 +28,69 @@ const lists = async (value: string) => (await browse(value, "GET", "/api/v1/note
 /** The session a reply's cookie holds. */
 const sessionIn = (reply: Response) => openSession(env.SESSION_SECRET, cookieValue(cookieOf(reply))!);
 
+describe("signing out", () => {
+  const revoked = (id: string) =>
+    env.DB.prepare("SELECT signed_in_at, expires_at FROM revoked_sessions WHERE account_id = ?1")
+      .bind(id)
+      .all<{ signed_in_at: number; expires_at: number }>();
+
+  it("ends the sign-in on the server: a copy of the cookie stops working", async () => {
+    const user = await newAccount();
+    const copy = user.cookie;
+    expect(await lists(copy)).toBe(200);
+    expect((await user.web("POST", "/logout")).status).toBe(303);
+    expect(await lists(copy)).toBe(401);
+    expect((await browse(copy, "GET", "/notes")).headers.get("Location")).toMatch(/^\/signin/);
+    const { results } = await revoked(user.id);
+    expect(results).toHaveLength(1);
+    expect(results[0]!.expires_at - nowSeconds()).toBeGreaterThan(SESSION_SECONDS - 5);
+  });
+
+  it("also ends a renewed cookie of the same sign-in, and a later sign-in works", async () => {
+    const user = await newAccount();
+    const signedInAt = nowSeconds() - 3 * DAY;
+    const old = await signInAs(user.id, signedInAt);
+    const renewed = await signInAs(user.id, signedInAt);
+    expect(await lists(old)).toBe(200);
+    await browse(old, "POST", "/logout");
+    expect(await lists(old)).toBe(401);
+    expect(await lists(renewed)).toBe(401);
+    expect(await lists(await signInAs(user.id))).toBe(200);
+    expect(await lists(user.cookie)).toBe(200);
+  });
+
+  it("leaves other accounts, other browsers and the computers alone", async () => {
+    const user = await newAccount();
+    const other = await newAccount();
+    const second = await signInAs(user.id, nowSeconds() - 60);
+    await user.web("POST", "/logout");
+    expect(await lists(second)).toBe(200);
+    expect(await lists(other.cookie)).toBe(200);
+    expect((await user.list()).status).toBe(200);
+  });
+
+  it("records nothing for a cookie that is not ours, expired, or missing, and is safe to repeat", async () => {
+    const user = await newAccount();
+    const forged = `${user.cookie.slice(0, -2)}${user.cookie.endsWith("AA") ? "BB" : "AA"}`;
+    const expired = await cookie(session(user.id, { expiresAt: nowSeconds() - 5 }));
+    for (const value of [forged, expired, ""]) {
+      const reply = await send("POST", "/logout", { headers: { Origin: ORIGIN, Cookie: value } });
+      expect(reply.headers.get("Location")).toBe("/signin");
+    }
+    expect((await revoked(user.id)).results).toHaveLength(0);
+    await user.web("POST", "/logout");
+    await user.web("POST", "/logout");
+    expect((await revoked(user.id)).results).toHaveLength(1);
+  });
+
+  it("is removed with the account", async () => {
+    const user = await newAccount();
+    await user.web("POST", "/logout");
+    await env.DB.prepare("DELETE FROM accounts WHERE id = ?1").bind(user.id).run();
+    expect((await revoked(user.id)).results).toHaveLength(0);
+  });
+});
+
 describe("the session cookie", () => {
   it("is accepted as it was made, and not when changed", async () => {
     const user = await newAccount();

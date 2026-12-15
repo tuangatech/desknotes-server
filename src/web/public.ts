@@ -2,9 +2,9 @@
 
 import { Hono, type Context } from "hono";
 import { html } from "hono/html";
-import { CLEARED_COOKIE, sessionCookie } from "../auth/session";
+import { CLEARED_COOKIE, cookieValue, nowSeconds, openSession, SESSION_SECONDS, sessionCookie } from "../auth/session";
 import { accountKeyFrom, hashSecret, inviteCodeFrom, newAccountKey } from "../auth/token";
-import { findKey } from "../db/accounts";
+import { findKey, revokeSession } from "../db/accounts";
 import { acceptInvite } from "../db/invites";
 import type { AppEnv } from "../http/env";
 import { sessionOf } from "../http/session";
@@ -95,4 +95,11 @@ publicPages.post("/signin", openToAll, async (c) => {
   return redirect("/notes", await sessionCookie(c.env.SESSION_SECRET, account.id, account.session_version));
 });
 
-publicPages.post("/logout", openToAll, () => redirect("/signin", CLEARED_COOKIE));
+// Signing out ends this sign-in on the server too (design 4.2): a copy of the cookie stops working.
+// A cookie that is not ours, or has expired, has nothing to end.
+publicPages.post("/logout", openToAll, async (c) => {
+  const value = cookieValue(c.req.header("Cookie"));
+  const session = value ? await openSession(c.env.SESSION_SECRET, value) : null;
+  if (session) await revokeSession(c.env.DB, session.account, session.signedInAt, nowSeconds() + SESSION_SECONDS);
+  return redirect("/signin", CLEARED_COOKIE);
+});

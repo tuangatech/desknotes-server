@@ -132,6 +132,19 @@ describe("invitations and presence", () => {
     expect(await count("presence WHERE client = 'old'")).toBe(0);
     expect(await count("presence WHERE client = 'new'")).toBe(1);
   });
+
+  it("removes sign-out records past their expiry and keeps the others", async () => {
+    const user = await newAccount();
+    const now = Math.floor(Date.now() / 1000);
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO revoked_sessions (account_id, signed_in_at, expires_at) VALUES (?1, 1, ?2)").bind(user.id, now - 10),
+      env.DB.prepare("INSERT INTO revoked_sessions (account_id, signed_in_at, expires_at) VALUES (?1, 2, ?2)").bind(user.id, now + 3600),
+    ]);
+    const result = await run();
+    expect(result.removed["sign-out records"]).toBe(1);
+    expect(await count("revoked_sessions WHERE account_id = ?1 AND signed_in_at = 1", user.id)).toBe(0);
+    expect(await count("revoked_sessions WHERE account_id = ?1 AND signed_in_at = 2", user.id)).toBe(1);
+  });
 });
 
 describe("accounts", () => {

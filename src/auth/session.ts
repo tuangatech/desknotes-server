@@ -28,14 +28,23 @@ const encoder = new TextEncoder();
 /** The current moment in Unix seconds. */
 export const nowSeconds = (): number => Math.floor(Date.now() / 1000);
 
+// The imported key, by secret. It is the server's, not an account's, so it may stay between requests
+// (as the note keys do); a new secret is a new entry.
+const imported = new Map<string, Promise<CryptoKey>>();
+
 /** The HMAC key of the session secret. */
 function keyOf(secret: string): Promise<CryptoKey> {
   // A missing or short secret is a 503, never a session that is easy to forge.
   if (!secret || secret.length < SECRET_MIN_CHARS) throw new Error("SESSION_SECRET is not set or too short");
-  return crypto.subtle.importKey("raw", encoder.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, [
-    "sign",
-    "verify",
-  ]);
+  let key = imported.get(secret);
+  if (!key) {
+    key = crypto.subtle.importKey("raw", encoder.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, [
+      "sign",
+      "verify",
+    ]);
+    imported.set(secret, key);
+  }
+  return key;
 }
 
 /** The cookie's value: the session and its signature. */

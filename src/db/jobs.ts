@@ -65,10 +65,16 @@ export const STEPS: readonly { name: string; sql: string; values: 1 | 2 | 3 }[] 
     values: 1,
   },
   {
-    // Last: the account's tokens, invitations and presence go with the row.
+    // The account's tokens, invitations, presence and sign-out records go with the row.
     name: "removed accounts",
     sql: `DELETE FROM accounts WHERE id IN (
             SELECT d.id FROM (${DOOMED}) d WHERE NOT EXISTS (SELECT 1 FROM notes n WHERE n.account_id = d.id) LIMIT ?1)`,
+    values: 1,
+  },
+  {
+    name: "sign-out records",
+    sql: `DELETE FROM revoked_sessions WHERE (account_id, signed_in_at) IN
+            (SELECT account_id, signed_in_at FROM revoked_sessions WHERE expires_at < CAST(strftime('%s', 'now') AS INTEGER) LIMIT ?1)`,
     values: 1,
   },
 ];
