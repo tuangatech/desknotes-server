@@ -1,6 +1,6 @@
 # DeskNotes Server: Design
 
-**Status:** draft; steps S1 to S4 are built and on staging, not in production · **Owner:** Tuan · **Last updated:** 2026-12-14
+**Status:** draft; steps S1 to S4 are built and on staging, not in production · **Owner:** Tuan · **Last updated:** 2026-12-15
 
 The [spec](01-server-specs.md) says what the server does. This document says how it is built; the order of work is in the [implementation plan](03-implementation-plan.md). Where the two disagree about behaviour, the spec wins. Choices marked **(proposed)** are open to change.
 
@@ -80,7 +80,7 @@ flowchart LR
 | Part | Choice | Does |
 |---|---|---|
 | Runtime | Cloudflare Workers, TypeScript (strict) | Everything that runs |
-| Routing and HTML | Hono **(proposed)**, with its escaping templates | The server's only runtime dependency |
+| Routing and HTML | Hono, with its escaping templates | The server's only runtime dependency |
 | Browser code | TypeScript in `client/`, bundled by esbuild into `public/`; CodeMirror for typing a note | The note pages (section 4.7) |
 | Database | D1, plain SQL, Wrangler migrations | All state |
 | Encryption | Web Crypto, AES-256-GCM | Note text and titles, before they reach D1 (section 8.5) |
@@ -128,7 +128,7 @@ Three rules keep it testable and safe:
 | Order | Step | Refuses with |
 |---|---|---|
 | 1 | Body size (1 MB) | `413` |
-| 2 | Credential: a token or the session cookie. Check the format (and a cookie's signature) first, so junk costs no database read. A request with an `Authorization` header is judged by it alone | `401`; a web page sends the browser to `/signin` |
+| 2 | Credential: a token or the session cookie. Check the format (and a cookie's signature) first, so malformed junk costs no database read. A well-formed token that is wrong costs one indexed read, before the rate limit, because the limit is by account. A request with an `Authorization` header is judged by it alone | `401`; a web page sends the browser to `/signin` |
 | 3 | Rate limit, by account id, or by IP address before signing in | `429` |
 | 4 | Account state | `401` on the API; a suspended account keeps export and delete on the web |
 | 5 | `Origin` on cookie writes and on every form; content type on `PUT` and `PATCH` | `403`, `415` |
@@ -146,29 +146,17 @@ The list and note reads make one `batch` call to D1 after authentication: the da
 | Token and account key | 32 random bytes; only the SHA-256 is stored and looked up. A slow password hash is not needed for a random 256-bit secret |
 | Session cookie | `__Host-session` = account id, `session_version`, time of sign-in, expiry, and an HMAC-SHA-256 with `SESSION_SECRET` (at least 32 characters, or every cookie request is a `503`). `HttpOnly`, `Secure`, `SameSite=Lax`, 30 days, renewed once it is a day old. Renewing, and **New account key**, keep the time of sign-in (8.6) |
 | Sign out everywhere | `session_version + 1` |
+| Sign out | The cookie is cleared, and the sign-in it came from is recorded as revoked (below) |
 
-No session table: a cookie is valid if its signature holds, it has not expired, and its version matches the account row, which is read on every request anyway.
+No session table: a cookie is valid if its signature holds, it has not expired, its version matches the account row, which is read on every request anyway, and its sign-in is not on the revoked list.
+
+**Revoked sign-ins** (migration 0004, step S5.7). `POST /logout` adds a row `(account_id, signed_in_at, expires_at)`: the time of sign-in is in the cookie and stays the same when the cookie is renewed, so one row ends the cookie and every renewal of it. The query that reads the account on every request also tests for the row, so there is no extra call. Two sign-ins in the same second would share a row, which only signs out one browser too many. The daily job removes rows past `expires_at`. Without this, a copied cookie would stay valid for up to 30 days after the user pressed **Sign out**.
+
+The HMAC key of `SESSION_SECRET` is imported once per Worker instance and kept, as the note keys are (8.5). It is not personal data.
 
 ### 4.3 Accepting an invitation
 
-A link must work once, even if two requests arrive together. The three statements run as one `batch`, which D1 executes as a transaction. `?1` is the code's hash, `?2` the new key's hash.
-
-```sql
-UPDATE accounts
-   SET status = CASE WHEN status = 'invited' THEN 'active' ELSE status END,
-       key_replaced_at = CASE WHEN key_hash IS NULL THEN key_replaced_at ELSE datetime('now') END,
-       key_hash = ?2,
-       session_version = session_version + 1,
-       terms_accepted_at = COALESCE(terms_accepted_at, datetime('now'))
- WHERE id = (SELECT account_id FROM invites WHERE code_hash = ?1 AND expires_at > datetime('now'))
-RETURNING id, session_version;
-
-INSERT INTO notes (account_id, uid)
-SELECT account_id, 'main' FROM invites WHERE code_hash = ?1 AND expires_at > datetime('now')
-ON CONFLICT (account_id, uid) DO NOTHING;
-
-DELETE FROM invites WHERE code_hash = ?1 AND expires_at > datetime('now');
-```
+A link must work once, even if two requests arrive together. Three statements run as one `batch`, which D1 executes as a transaction: the first makes the account active (or replaces its key), signs everyone out and takes the code's row as its condition; the second adds the `main` note; the third deletes the invitation. The SQL is in [`src/db/invites.ts`](../src/db/invites.ts).
 
 No row returned by the first means the link was used, replaced or expired, and nothing changed. The same path serves **New link** for a lost key.
 
@@ -177,7 +165,7 @@ No row returned by the first means the link was used, replaced or expired, and n
 Cloudflare works out where each request comes from and puts it on `request.cf`, on every plan ([Cloudflare's page](https://developers.cloudflare.com/workers/runtime-apis/request/)). So there is no location service to call, no IP address is sent to anyone else, and the server stores none.
 
 - **Kept:** country (two letters) and region. Not the city, latitude, longitude or postal code. Either can be missing. The `city` column stays in the table, always empty; a later migration can drop it.
-- **In the log:** on the line of each request (section 8.3).
+- **Not in the log.** The Worker's line of each request holds no location: with the account id on every line, a week of lines would be a history of where each person was, against the next bullet.
 - **On the account:** the location of its latest request, written together with `last_seen_at`, at most hourly, so it costs no extra row write. The latest one only, no history.
 - **Shown to:** admins, as counts by country and region and per account. It is part of the user's export, and the privacy page says that it is kept.
 
@@ -211,7 +199,7 @@ Choices the spec leaves open, the simplest safe one each.
 | After signing in | `/notes` |
 | Terms and Privacy Policy | The invitation page links to `/terms` and `/privacy`, both marked as drafts until the owner approves them (step S6) |
 | Suspended account | Signs in and out, downloads its data, deletes itself |
-| Deleting account | Sees the date, cancels (not after an admin's delete) and signs out. No export. The removal itself is the daily job (step S5) |
+| Deleting account | Sees the date, cancels (not after an admin's delete) and signs out. No export. The date is 7 days on; after an admin's delete it is now, so the next daily run removes the account (step S5). The page says the date only; the privacy page says the figure of 12.5 |
 | `GET /account/export` | The account (with its location), its computers without token hashes or ids, and every note without its text or title, with its number of backups |
 | Backups in the export | 5 at a time, oldest first: `?after=<last id>`, and `next` is `null` at the end |
 | Wrong `Origin` with a cookie | `403` |
@@ -240,7 +228,7 @@ How [spec 10](01-server-specs.md#10-admin-pages) is built.
 
 | Topic | How |
 |---|---|
-| Who gets in | A signed-in, active account whose address is in `ADMIN_EMAILS`, signed in within 12 hours. Anyone else gets the reply of a path that does not exist |
+| Who gets in | A signed-in, active account whose address is in `ADMIN_EMAILS`, signed in within 12 hours. Anyone else gets the reply of a path that does not exist. From version 1.0, Cloudflare Access sits in front of `/admin` as well (8.6) |
 | Forms | Plain forms with the `Origin` check; each action sits in a `<details>` that must be opened first. An admin cannot suspend or delete their own account |
 | Queries | `db/admin.ts`, the only SQL across accounts. It selects no text or title |
 | Log | One line for each action and each changed setting, written in the same batch as the change |
@@ -251,102 +239,19 @@ How [spec 10](01-server-specs.md#10-admin-pages) is built.
 
 ## 5. Data model
 
-`migrations/0001_init.sql`:
+The schema is in [`migrations/`](../migrations), which is the one source; this section says what each table is for and what is not obvious in it.
 
-```sql
-CREATE TABLE accounts (
-    id                TEXT    PRIMARY KEY,            -- random, not the email
-    email             TEXT    NOT NULL UNIQUE,        -- lowercase, set by an admin
-    key_hash          TEXT    UNIQUE,                 -- SHA-256 of the account key; NULL while invited
-    status            TEXT    NOT NULL DEFAULT 'invited'
-                      CHECK (status IN ('invited', 'active', 'suspended', 'deleting')),
-    suspended_at      TEXT,                           -- kept while 'deleting', so cancelling cannot lift it
-    delete_after      TEXT,                           -- set while 'deleting'
-    deleted_by        TEXT    CHECK (deleted_by IN ('user', 'admin')),  -- who asked, while 'deleting'
-    writes_today      INTEGER NOT NULL DEFAULT 0,     -- spec 4.4
-    writes_day        TEXT,                           -- the UTC day that writes_today counts
-    session_version   INTEGER NOT NULL DEFAULT 1,     -- +1 signs out everywhere
-    terms_accepted_at TEXT,                           -- NULL while invited
-    country           TEXT,                           -- where the latest request came from (4.4)
-    region            TEXT,
-    city              TEXT,
-    created_at        TEXT    NOT NULL DEFAULT (datetime('now')),
-    last_seen_at      TEXT    NOT NULL DEFAULT (datetime('now'))   -- written at most hourly
-);
-
-CREATE TABLE tokens (
-    hash         TEXT PRIMARY KEY,                    -- SHA-256 of the token
-    id           TEXT NOT NULL UNIQUE,                -- used to revoke it
-    account_id   TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
-    name         TEXT NOT NULL,
-    app_version  TEXT,
-    system       TEXT,                                -- 'windows' or 'mac', from User-Agent
-    created_at   TEXT NOT NULL DEFAULT (datetime('now')),
-    last_used_at TEXT                                 -- written at most hourly
-);
-CREATE INDEX tokens_by_account ON tokens (account_id);
-
-CREATE TABLE invites (                                -- one-time links, spec 4.1
-    code_hash  TEXT PRIMARY KEY,
-    account_id TEXT NOT NULL UNIQUE REFERENCES accounts(id) ON DELETE CASCADE,
-    expires_at TEXT NOT NULL,
-    created_at TEXT NOT NULL DEFAULT (datetime('now'))
-);
-
-CREATE TABLE presence (                               -- who was in use lately, spec 8.2
-    account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
-    client     TEXT NOT NULL,                         -- the client's X-Client id
-    active_at  TEXT NOT NULL DEFAULT (datetime('now')),
-    PRIMARY KEY (account_id, client)
-);
-
-CREATE TABLE notes (
-    account_id TEXT    NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
-    uid        TEXT    NOT NULL,                      -- [a-z0-9-]{1,36}; chosen by the client
-    content    TEXT    NOT NULL DEFAULT '',           -- the text, LF line endings, encrypted, base64 (8.5)
-    title      TEXT    NOT NULL DEFAULT '',           -- likewise; set at each save, so the list never reads content
-    chars      INTEGER NOT NULL DEFAULT 0,            -- characters in the text: SQL cannot read it
-    version    INTEGER NOT NULL DEFAULT 1,            -- +1 on every change of the text
-    device     TEXT,                                  -- label of who saved: 'mac', 'windows', 'web'
-    color      TEXT,                                  -- NULL until one is picked
-    kind       TEXT    NOT NULL DEFAULT 'note' CHECK (kind IN ('note', 'focus')),
-    deleted_at TEXT,                                  -- NULL: not deleted
-    size       INTEGER GENERATED ALWAYS AS (length(content)) STORED,  -- stored bytes (base64 is ASCII)
-    created_at TEXT    NOT NULL DEFAULT (datetime('now')),
-    updated_at TEXT    NOT NULL DEFAULT (datetime('now')),         -- when the text was saved
-    PRIMARY KEY (account_id, uid)
-);
-
-CREATE TABLE backups (
-    id          INTEGER PRIMARY KEY AUTOINCREMENT,
-    account_id  TEXT    NOT NULL,
-    note_uid    TEXT    NOT NULL,
-    content     TEXT    NOT NULL,                     -- encrypted, copied from the note
-    title       TEXT    NOT NULL,                     -- likewise: the backup list shows it
-    chars       INTEGER NOT NULL,
-    version     INTEGER NOT NULL,                     -- the version that text had
-    device      TEXT,
-    size        INTEGER GENERATED ALWAYS AS (length(content)) STORED,
-    saved_at    TEXT    NOT NULL,                     -- when that text was saved
-    replaced_at TEXT    NOT NULL DEFAULT (datetime('now')),
-    FOREIGN KEY (account_id, note_uid) REFERENCES notes (account_id, uid) ON DELETE CASCADE
-);
-CREATE INDEX backups_by_note ON backups (account_id, note_uid, id);
-
-CREATE TABLE settings (name TEXT PRIMARY KEY, value TEXT NOT NULL);  -- spec 10.3, and when the daily job last ran
-
-CREATE TABLE admin_log (
-    id         INTEGER PRIMARY KEY AUTOINCREMENT,
-    at         TEXT NOT NULL DEFAULT (datetime('now')),
-    admin      TEXT NOT NULL,
-    action     TEXT NOT NULL,
-    account_id TEXT
-);
-```
-
-`migrations/0002_key_replaced_at.sql` adds `accounts.key_replaced_at TEXT`: when a one-time link last replaced the account key (8.6).
-
-`migrations/0003_focus_settings.sql` (step S3) adds `accounts.focus_minutes`, `focus_tasks` and `focus_chars`, all `INTEGER` and `NULL` while the default applies ([spec 9.5](01-server-specs.md#95-a-focus)). The choices are checked in code.
+| Table | Holds |
+|---|---|
+| `accounts` | One row for each person: the email (lowercase, set by an admin), the hash of the account key (`NULL` while invited), the state (`invited`, `active`, `suspended`, `deleting`), `suspended_at` and `delete_after` and `deleted_by` (kept apart from the state, so that cancelling a delete cannot lift a suspension), the count of writes today and the UTC day it counts, `session_version`, the time the terms were accepted, the latest location (country and region; `city` stays empty), the Focus settings (`NULL` while the default applies), `created_at`, `last_seen_at` (written at most hourly) |
+| `tokens` | One row for each computer: the SHA-256 of the token, an id used to revoke it, a name, app version and system, `last_used_at` (at most hourly) |
+| `invites` | One-time links, by the hash of the code; at most one for each account |
+| `presence` | Which clients were in use lately, for the polling interval |
+| `notes` | `(account_id, uid)` as the key; the text and title **encrypted** (8.5); `chars`, because SQL cannot read the text; `version`, +1 on every change of the text; colour; kind (`note` or `focus`); `deleted_at`; `size`, the stored bytes |
+| `backups` | The text a save replaced, encrypted, with its version and times; removed with its note |
+| `settings` | Only what differs from the default, and when the daily job last ran |
+| `admin_log` | One line for each admin action; no foreign key on purpose, so the record stays |
+| `revoked_sessions` | Sign-ins ended by **Sign out** (4.2); migration 0004 |
 
 - Every main query is served by a key or an index: token by hash, account by key hash, notes by `(account_id, uid)`, backups by `(account_id, note_uid)`.
 - `content` and `title` hold encrypted text, so SQL can copy them but not read them. That is why `chars` is stored. `size` counts what is stored, about a third more than the text.
@@ -402,49 +307,20 @@ save(account, uid, content, base_version, device, kind), at most 3 tries:
 
 Accepted looseness: the daily write count and the storage limit are read before the write, so parallel requests can pass them by a few. A refused or retried write may still be counted.
 
+`setFocus` checks and counts in one conditional `UPDATE`, which is exact. Saving a note keeps the read first: it already reads the count together with the note, so one statement would save no call, and it is the most important path. `setColor` and `deleteNote` read the count in a call of their own and could follow `setFocus`; that waits until after 1.0.
+
 Version 1.0 has no restore: a deleted note comes back only when changed text is saved to it, and backups are read through the export.
 
 ### 6.2 Pruning
 
-Both statements run only in a batch that added a backup. A backup is **protected** if it is the first one of its day, for the last 7 days (spec 7.4).
+Both statements run only in a batch that added a backup, and are in [`src/db/pruning.ts`](../src/db/pruning.ts). A backup is **protected** if it is the first one of its day, for the last 7 days (spec 7.4).
 
-Count, for one note (`?1` account, `?2` note, `?3` `max_backups`):
-
-```sql
-WITH marked AS (
-    SELECT id,
-           id = MAX(id) OVER () AS newest,
-           (replaced_at >= date('now', '-6 days')
-                AND id = MIN(id) OVER (PARTITION BY date(replaced_at))) AS protected
-      FROM backups WHERE account_id = ?1 AND note_uid = ?2
-),
-ranked AS (
-    SELECT id, ROW_NUMBER() OVER (ORDER BY newest DESC, protected DESC, id DESC) AS place FROM marked
-)
-DELETE FROM backups WHERE id IN (SELECT id FROM ranked WHERE place > ?3);
-```
-
-Size, for one account (`?1` account, `?2` bytes allowed):
-
-```sql
-WITH marked AS (
-    SELECT id, size,
-           id = MAX(id) OVER (PARTITION BY note_uid) AS newest,
-           (replaced_at >= date('now', '-6 days')
-                AND id = MIN(id) OVER (PARTITION BY note_uid, date(replaced_at))) AS protected
-      FROM backups WHERE account_id = ?1
-),
-ranked AS (
-    SELECT id, newest,
-           SUM(size) OVER (ORDER BY newest DESC, protected DESC, id DESC) AS running
-      FROM marked
-)
-DELETE FROM backups WHERE id IN (SELECT id FROM ranked WHERE running > ?2 AND NOT newest);
-```
+- **Count**, for one note: rank the backups by newest first, then protected, then id descending; delete those beyond `max_backups`.
+- **Size**, for one account: the same order over all its backups, with a running total of `size`; delete those past the bytes allowed, except each note's newest.
 
 Age is handled by the daily job.
 
-`notes/pruning.ts` states the count and size rules as plain functions; a test holds the statements above to them.
+`notes/pruning.ts` states the count and size rules as plain functions; a test holds the statements to them.
 
 ## 7. Sync
 
@@ -480,7 +356,7 @@ A D1 database has no public address and no password to guess. There are two ways
 | The laptop | Disk encryption and a locked screen: `wrangler login` leaves a credential on it |
 | GitHub | Second factor on the login: the code there is what gets deployed |
 | The encryption key | A Worker secret. The only other copy is in the owner's password manager, never in the project folder or git |
-| Copies of data | No export of production is kept in the project folder or in git. Staging and local development hold test data only, with their own secrets |
+| Copies of data | No export of production is kept in the project folder or in git. The weekly copy of 12.5 goes to an encrypted disk outside it. Staging and local development hold test data only, with their own secrets |
 | Extra addresses | `preview_urls` off: preview addresses run old versions against the production database. `workers_dev` off once the domain is in use, so that nothing goes around the domain's rules |
 
 D1 encrypts data at rest and in transit ([Cloudflare's page](https://developers.cloudflare.com/d1/reference/data-security/)). That protects against someone reaching Cloudflare's disks or cables, not against someone signed in to the account. The server's own encryption of note text comes on top (section 8.5).
@@ -498,11 +374,11 @@ D1 encrypts data at rest and in transit ([Cloudflare's page](https://developers.
 | Flooding | Rate limit binding (120 a minute per account, by IP address before signing in), size, write and storage limits; accounts are made by hand |
 | A bad dependency | As few as possible, lockfile committed, Dependabot and `npm audit` |
 
-**Headers.** On every reply of the Worker: `Content-Security-Policy: default-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'`, `Strict-Transport-Security`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin`. Not `no-referrer`: under it a browser sends `Origin: null` with a form post, which the `Origin` check refuses. Static files do not pass through the Worker, so their headers are set in `public/_headers`; a test holds the two the same.
+**Headers.** On every reply of the Worker: `Content-Security-Policy: default-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'`, `Strict-Transport-Security` (`max-age=31536000`, and `includeSubDomains` once the domain is attached, step S6), `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin`. Not `no-referrer`: under it a browser sends `Origin: null` with a form post, which the `Origin` check refuses. Static files do not pass through the Worker, so their headers are set in `public/_headers`; a test holds the two the same.
 
 **Secrets.** `SESSION_SECRET`, `NOTE_KEY_1` and `ADMIN_EMAILS`, set with `wrangler secret put`; locally in `.dev.vars`, ignored by git. None in the repository.
 
-**Logs.** Cloudflare's automatic invocation logs are **turned off**: they record the full address and the request headers, the caller's IP address among them. The Worker writes its own line instead: route pattern, status, time, account id and location (country and region, section 4.4). Never a token, account key, invite code, cookie, IP address or note text. Cloudflare keeps logs at most 7 days, so the numbers about where users are come from the database.
+**Logs.** Cloudflare's automatic invocation logs are **turned off**: they record the full address and the request headers, the caller's IP address among them. The Worker writes its own line instead: route pattern, status, time and account id. No location (4.4). Never a token, account key, invite code, cookie, IP address or note text. Cloudflare keeps logs at most 7 days. The numbers about where users are come from the database.
 
 ### 8.4 Keeping one user away from another's notes
 
@@ -542,6 +418,7 @@ It is `TEXT` and not `BLOB` because D1 gives a `BLOB` back as a JavaScript array
 - **Notes are not end-to-end encrypted.** They are encrypted in the database, but whoever controls the Cloudflare account can still read them with code that uses the key. The privacy page says so.
 - **An admin can take over an account** by issuing **New link** and opening it. It is not silent: the user is signed out everywhere on the web and their key stops working, and the admin log records it (from step S4). The account page also shows when the key was last replaced by a link.
 - Admin pages ask for a sign-in less than 12 hours old, so a long-lived session on an old device is not an admin session.
+- **A second factor for the owner.** An admin's account key is one factor, and **New link** can take over any account. From version 1.0, `/admin` is also behind **Cloudflare Access** (free up to 50 users): one more login, with a second factor, before the Worker sees the request. The `ADMIN_EMAILS` check stays, and the Worker refuses an admin request that lacks Access's signed header, so a policy removed by mistake does not open the pages. Access does not help against someone who controls the Cloudflare account (8.1); it covers a stolen key.
 
 ### 8.7 If something goes wrong
 
@@ -560,7 +437,9 @@ It is `TEXT` and not `BLOB` because D1 gives a `BLOB` back as a JavaScript array
 - [ ] `preview_urls` and `workers_dev` off in production; invocation logs off.
 - [ ] The two-account test covers every route.
 - [ ] No secret, account id or database id in git history.
-- [ ] The note key is in the password manager; an export of the database shows no note text or title.
+- [ ] The note key is in the password manager; an export of the database shows no note text or title; a weekly copy decrypts with that key (`scripts/check-export.mjs`).
+- [ ] Access in front of `/admin`; a request without its header is refused.
+- [ ] **Sign out** ends the session on the server: a copied cookie fails afterwards.
 - [ ] The privacy page says what 8.6 says, and what location is kept.
 
 What is not protected is listed in [spec section 11](01-server-specs.md#11-security-and-privacy).
@@ -641,9 +520,11 @@ The worst values are over the limit now and then; no request was cut off. The ra
 
 **Expected bill: $5.** By estimate, 50 accounts using all 1 000 writes every day would make 3 to 4 million requests and write up to 9 million rows a month, both within what is included. CPU time stops being a concern, large notes included (9.1).
 
+**Decision of 2026-12-15: stay on the free plan.** There are no users, and the switch is made in the dashboard with no code change, so waiting costs nothing. What it leaves open is stated in section 14 (anyone can use up the daily quota). Move when the figures above say so, and read the next list first.
+
 **Before upgrading**
 
-1. **The deletion promise changes.** Removed data stays 30 days in Time Travel, not 7, so "every copy is gone within 3 weeks" becomes "within 7 weeks" ([spec 4.3](01-server-specs.md#43-states)). The privacy page changes first.
+1. **The deletion promise changes.** Removed data stays 30 days in Time Travel, not 7, so "every copy is gone within 4 weeks" becomes "within 6 weeks" ([spec 4.3](01-server-specs.md#43-states)). The privacy page changes first.
 2. **A flood costs money** instead of stopping the service. Set a billing email alert. Cloudflare also has a [spending limit](https://developers.cloudflare.com/workers/platform/spend-management/), which on being reached blocks every Worker on the account.
 3. **The dashboard's size warning** is set for 500 MB ([spec 10.1](01-server-specs.md#101-dashboard)); raise it.
 
@@ -713,24 +594,10 @@ npm run dev
 | Apply a new migration | `npm run migrate:local` |
 | Make a test account, or another token for one | `npm run seed -- test@example.com` |
 | Look into the database | `npx wrangler d1 execute desknotes --local --command "SELECT email, status FROM accounts"` |
-| Run the daily job now | `curl.exe "http://127.0.0.1:8099/cdn-cgi/local/scheduled"` |
+| Run the daily job now (`dev` starts with `--test-scheduled`) | `curl.exe "http://127.0.0.1:8099/cdn-cgi/local/scheduled"` |
 | Start again with an empty database | stop the server, delete `.wrangler\state`, apply the migrations again |
 
-The scripts **(proposed)**:
-
-```json
-"scripts": {
-  "dev": "wrangler dev --port 8099 --infer-origin-from-routes=false --test-scheduled",
-  "test": "vitest run",
-  "types": "wrangler types",
-  "typecheck": "wrangler types && tsc --noEmit && tsc --noEmit -p client",
-  "build": "node scripts/build.mjs",
-  "migrate:local": "wrangler d1 migrations apply desknotes --local",
-  "seed": "node scripts/seed.mjs",
-  "invite": "node scripts/invite.mjs",
-  "contract": "node scripts/contract.mjs"
-}
-```
+The commands above are for Windows PowerShell. On a Mac or Linux use `curl` and delete `.wrangler/state`. The scripts are in [`package.json`](../package.json).
 
 `seed` and `contract` without a token only ever write to the local database. `wrangler types` writes `worker-configuration.d.ts`, the types of the bindings and the runtime, from `wrangler.jsonc`.
 
@@ -844,35 +711,11 @@ Save the note key in your password manager before you set it: Cloudflare will no
 
 For staging, add `--env staging` from the migrations on, with `desknotes-staging` as the database name and the staging address. Each environment gets its own `SESSION_SECRET` and `NOTE_KEY_1`.
 
-`wrangler.jsonc` as it will be at version 1.0 (the cron trigger is added with the daily job, in step S5):
+[`wrangler.jsonc`](../wrangler.jsonc) is the one source. At version 1.0 it differs in these ways, which `-c wrangler.local.jsonc` supplies or the step that needs it adds:
 
-```jsonc
-{
-  "name": "desknotes",
-  "main": "src/index.ts",
-  "compatibility_date": "2026-12-01",
-  "workers_dev": false,
-  "preview_urls": false,
-  "routes": [{ "pattern": "<domain>", "custom_domain": true }],
-  "assets": { "directory": "./public" },
-  "observability": { "enabled": true, "logs": { "invocation_logs": false } },
-  "d1_databases": [{ "binding": "DB", "database_name": "desknotes", "database_id": "local" }],
-  "ratelimits": [{ "name": "LIMIT", "namespace_id": "1001", "simple": { "limit": 120, "period": 60 } }],
-  "secrets": { "required": ["SESSION_SECRET", "NOTE_KEY_1", "ADMIN_EMAILS"] },
-  "triggers": { "crons": ["0 3 * * *"] },
-  "env": {
-    "staging": {
-      "routes": [],
-      "workers_dev": true,
-      "d1_databases": [{ "binding": "DB", "database_name": "desknotes-staging", "database_id": "local-staging" }],
-      "ratelimits": [{ "name": "LIMIT", "namespace_id": "1002", "simple": { "limit": 120, "period": 60 } }],
-      "secrets": { "required": ["SESSION_SECRET", "NOTE_KEY_1", "ADMIN_EMAILS"] }
-    }
-  }
-}
-```
-
-Before there is a domain, leave `routes` out and set `workers_dev` to `true`.
+- `routes: [{ "pattern": "<domain>", "custom_domain": true }]`, and `workers_dev` `false`. Before there is a domain, no `routes` and `workers_dev` `true`.
+- `triggers: { "crons": ["0 3 * * *"] }`, from step S5, in the top level **and** in `env.staging` (an environment does not inherit triggers). Staging has `routes: []` and `workers_dev` `true`.
+- Each environment has its own `d1_databases`, `ratelimits` and `secrets.required`.
 
 - `npm run invite` writes an invitation with `wrangler` and prints the link. For an address that already has an account it issues a **New link**, which is how an admin who lost their own key gets back in. `--local` does the same for the local database; without it the script uses `wrangler.local.jsonc`, and `--url` gives the address to print.
 - Keep bot protection off for `/api/`: the app is not a browser.
@@ -891,11 +734,29 @@ Deploying stays a manual command.
 
 ### 12.1 Daily job
 
-One Cron Trigger at 03:00 UTC, all of it SQL so that it fits the CPU limit: note the time it ran, then remove what the [spec, section 12](01-server-specs.md#12-backups-and-recovery) lists. It is safe to run twice.
+One Cron Trigger at 03:00 UTC (`0 3 * * *`), set in the top level and in `env.staging`. A `scheduled` handler in `src/index.ts` runs `src/jobs/daily.ts`. It is part of how the service works: without it the note limit, which counts deleted notes, locks a user out for good, and an account that asked to be deleted is never removed.
+
+All of it is SQL, so that it fits the CPU limit. In this order, each in bounded batches (at most 500 rows a statement, repeated):
+
+1. Expired invitations.
+2. `presence` rows over a day old.
+3. Notes deleted more than `deleted_days` ago. Their backups are removed first, in chunks.
+4. Backups past the age rule, except the newest 3 of each note.
+5. Accounts with no note text, not seen for 90 days.
+6. Accounts past `delete_after`: backups in chunks, then notes, tokens, invitations, presence, and the account row last.
+7. Revoked sign-ins past their expiry (4.2).
+
+- **A budget.** A run counts its D1 calls and stops cleanly at a cap (a free-plan invocation may make few subrequests: to check, and set from a measured run in step S5). What is left waits for the next night.
+- **`daily_job_at` is written last, and only after every step ran to its end.** A run that stopped at its budget leaves it alone, so the dashboard's warning that the job is more than 2 days old stays true.
+- It is safe to run twice, or twice at once: every statement removes only what is due.
+- It writes one log line with counts, and no id, address or text.
+- The 3 × `max_notes` limit of 6.1 clears only when the job removes deleted notes, so a user at that count waits at most `deleted_days` days.
+
+**Re-encrypting** (8.5) is a step of the same job, active only while a row is not under the highest key number. Which rows is told by the key byte at the start of the stored text. A row is written back only if it has not changed meanwhile, and keeps its version and times. How many rows fit in one run's CPU is measured in step S5; if it is few, the step runs from a temporary extra cron or from the admin settings page until none are left.
 
 ### 12.2 Restore
 
-`wrangler d1 time-travel restore desknotes --timestamp=<time>` (or `--bookmark=`). It rewinds **every account**, so it is only for damage to everyone's data; one user's lost text is in their backups, which **Download my data** includes. Writes made after that point are gone. The restored text is still encrypted, so the key of that time is needed. Clients still hold their local copies, but send only text that was not yet saved. The drill is run once on staging before release (step S5).
+`wrangler d1 time-travel restore desknotes --timestamp=<time>` (or `--bookmark=`). It rewinds **every account**, so it is only for damage to everyone's data; one user's lost text is in their backups, which **Download my data** includes. Writes made after that point are gone. The restored text is still encrypted, so the key of that time is needed. Clients still hold their local copies, but send only text that was not yet saved. The drill is run once on staging before release (step S5): note the bookmark, change data on purpose, restore, and write down what came back and how long it took. The weekly copy of 12.5 is restored into a local database in the same drill, to prove that the key in the password manager opens it.
 
 ### 12.3 Watching it
 
@@ -904,7 +765,7 @@ One Cron Trigger at 03:00 UTC, all of it SQL so that it fits the CPU limit: note
 | Is it up | An uptime checker on `/health`, which runs one trivial query |
 | Requests, errors, CPU time | Cloudflare's dashboard, weekly at first |
 | Database size, accounts and where they are, last daily job | `/admin` |
-| What happened to one request | Workers Logs: the Worker's own line with route, status, time, account id and location (section 8.3) |
+| What happened to one request | Workers Logs: the Worker's own line with route, status, time and account id (section 8.3) |
 
 ### 12.4 When things fail
 
@@ -919,6 +780,21 @@ One Cron Trigger at 03:00 UTC, all of it SQL so that it fits the CPU limit: note
 | `SESSION_SECRET` leaks | Cookies could be forged | Replace it; everyone signs in again |
 | Wrong or missing note key | Reading and saving answer `503`; computers keep their text | Set the right secret again from the password manager |
 
+### 12.5 A copy outside Cloudflare
+
+Time Travel is inside the same account as the database. If the login is compromised, or the database is deleted, it goes with it. So a copy is kept where only the owner has it.
+
+| | |
+|---|---|
+| What | `wrangler d1 export desknotes --remote -c wrangler.local.jsonc`, run by `npm run export-backup`. The note text in it is encrypted; the emails, locations and token hashes are not, so it is personal data and is kept as such |
+| Where | A folder outside the project and outside git, on a disk with full-disk encryption. Never next to the note key, which stays in the password manager |
+| When | Weekly, by hand or by the Task Scheduler, at a quiet hour: D1 answers no queries while it exports, which at this size is short |
+| Kept | The last 2 copies; the script removes older ones |
+| Checked | `scripts/check-export.mjs` loads a copy into a throw-away local database and decrypts a note and a backup with the key from the environment. Run in the restore drill, and now and then after it |
+| The deletion promise | A removed account can remain in a copy until that copy is removed. Removal is 7 days after the request (an admin's delete: the next run), the nightly run can add a day, and a copy is kept 2 weeks, so **every copy is gone within 4 weeks** of the request (22 days at most; 6 weeks on Workers Paid, where Time Travel keeps 30 days). The privacy page and [spec 4.3](01-server-specs.md#43-states) say so before the first copy of real data is taken |
+
+It is a copy to recover from a lost account or database, not a way to restore one user's text: that is their backups and **Download my data**.
+
 ## 13. Testing
 
 Domain rules are tested as plain functions. Everything with SQL or HTTP runs in the Workers runtime (`@cloudflare/vitest-plugin`) against a real local D1, not a mock.
@@ -927,18 +803,18 @@ Domain rules are tested as plain functions. Everything with SQL or HTTP runs in 
 |---|---|
 | Isolation | two accounts: same uid, other account's backup id, export, tokens; nothing crosses; every route in the router has such a case; hostile strings in every input |
 | Accounts | invite and accept; a used, expired or replaced link; two accepts at once; opening a link without **Accept**; each state and its effect on tokens and pages; delete, cancel, removal; a suspended account that deletes and cancels stays suspended; an admin's delete cannot be cancelled; sign out everywhere |
-| Sign-in | wrong key; a key used as a token, and a token used as a key; a new key signs out other browsers; rate limit |
+| Sign-in | wrong key; a key used as a token, and a token used as a key; a new key signs out other browsers; a copied cookie fails after **Sign out**, and a later sign-in works; rate limit |
 | Save | create and repeated create; `ETag`/`304`; stale base makes one backup; identical text does nothing; blank unknown uid; the note and length limits, lowered limits, and revival; the title follows the text; `404` and `410`; line endings; 413, 415, 422 |
 | Limits | making and deleting notes over and over never removes a deleted note early and stops at 3 × `max_notes`; the daily write limit and its reset at 00:00 UTC |
 | History and pruning | every rule of spec 7.1 and its opposite; count, size and age; a flood of saves keeps each day's protected backup; newest never removed |
 | Concurrency | parallel saves to one note keep every replaced text; parallel creates never exceed either note count |
 | Security | every route without a credential; no token or key shown a second time; `Origin` check; a `DELETE` with a token and no content type works; hostile text is escaped; admin routes for a non-admin; headers on static files |
 | Encryption | stored notes, titles and backups never hold the text; the same text twice gives different bytes; bytes moved to another account or note do not decrypt; a wrong or missing key is `503` and changes nothing; empty text; two key numbers side by side |
-| Location | written at most hourly; missing fields; no IP address in any table or log line |
+| Location | written at most hourly; missing fields; no city; no IP address and no location in any table or log line |
 | Export | every note, deleted ones and backups included; works when suspended; refuses a token |
 | Polling | alone: 300; another client active: 30; its own activity never makes it busy; 10 minutes later: 300 again; header on `304`; no `X-Client`: 30; many made-up client ids stay within 20 rows |
 | Settings | bounds on the server; a change alters the list `ETag` |
-| Jobs | clean-up removes only what is due |
+| Jobs | each rule removes what is due and nothing else; a backlog larger than one run is finished by several, and only the last writes `daily_job_at`; a removed account leaves no row; a user held by 3 × `max_notes` can make a note after a run; re-encryption with two keys, and a row changed during it |
 | The app's contract | a script makes the desktop app's calls (paths, headers, `ETag` strings, `DELETE` with no body, the `409`, `413` and `429` replies) against a local server or staging. The daily write limit is checked on a local server only: it needs the database |
 | Scripts | list, Focus and clock rules, and keeping a note in step (`client/sync.ts`), under Vitest |
 | Admin | who gets in; each action and its log line; settings bounds and defaults; no note text on any page |
@@ -953,6 +829,6 @@ Domain rules are tested as plain functions. Everything with SQL or HTTP runs in 
 | 10 ms CPU is too little for the largest note | Requests fail | Measured (section 9.1): fine at 20 000 characters, not at 100 000. Do not raise `max_note_chars` far without measuring, or pay for the plan |
 | 1 000 writes a day is too few for a heavy user | Saving stops until the next day; the text stays on the computer | Watch the refusals; an admin raises the limit |
 | 50 accounts at 1 000 writes a day can pass the database's daily row writes | Saves fail until 00:00 UTC; computers keep their text | Lower `max_writes_day`, or pay for the plan |
-| One public address and a shared quota | Anyone can stop the service for a day | Accepted; see [spec section 11](01-server-specs.md#11-security-and-privacy) |
+| One public address and a shared quota | Anyone can stop the service for a day | Accepted while there are no users and the plan is free (decision of 2026-12-15, 9.2). On Workers Paid it would cost money instead; see [spec section 11](01-server-specs.md#11-security-and-privacy) |
 | The note key is lost | Every note and backup is unreadable, for good | A copy in the password manager before the first real note; try it in the restore drill |
-| One operator, one copy of the data | A lost database is lost | Accepted for 1.0; users can download their data; weekly export comes later |
+| One operator, one account holding every copy | A compromised login or a deleted database loses everything | The weekly copy outside Cloudflare (12.5), checked against the key in the restore drill; users can download their data |

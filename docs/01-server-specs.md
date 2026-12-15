@@ -113,7 +113,7 @@ The email address is for the admin to know who is who. It is stored in lowercase
 | Reaches | everything of the account | list, read, save, colour and delete notes; the Focus settings |
 
 - Only SHA-256 hashes are stored.
-- The key is typed only on `/signin`. The API never accepts it as a token. The session lasts 30 days and is renewed when used, so a phone in use stays signed in.
+- The key is typed only on `/signin`. The API never accepts it as a token. The session lasts 30 days and is renewed when used, so a phone in use stays signed in. **Sign out** ends that sign-in on the server as well as clearing the cookie, so a copied cookie stops working; **Sign out everywhere** ends all of them.
 - At most 10 tokens per account. The account page lists each token's name, app version and last use, and revokes it.
 - A token cannot reach the account page, backups, export or the admin dashboard, so a lost computer is cut off by revoking its token alone.
 
@@ -124,13 +124,13 @@ The email address is for the admin to know who is who. It is stored in lowercase
 | `invited` | by an admin | none yet | the invite link only | kept |
 | `active` | invitation accepted | work | everything | kept |
 | `suspended` | by an admin | refused | only export and delete account | kept |
-| `deleting` | by the user or an admin | refused | signing in offers to cancel (not after an admin's delete) | removed after **14 days** |
+| `deleting` | by the user or an admin | refused | signing in offers to cancel (not after an admin's delete) | removed after **7 days**; after an admin's delete, at the next daily run |
 
 A refused token answers `401`, so the app stops asking and keeps any unsent text.
 
 Cancelling a delete returns the account to what it was: one that was suspended stays suspended, and only an admin's **Reactivate** lifts that. So the suspension and who asked for the delete are stored apart from the state (section 5).
 
-Removal takes the account's notes, backups and tokens. It leaves D1's restore history 7 days later, so **every copy is gone within 3 weeks** of the request. On Workers Paid that history is 30 days, and the figure is 7 weeks. The privacy policy states the figure for the plan in use, and is changed before an upgrade.
+Removal takes the account's notes, backups and tokens. Two copies outlive it: D1's restore history (7 days on the free plan, 30 on Workers Paid) and the owner's weekly copy outside Cloudflare, of which the last 2 are kept (section 12). Counting the 7 days, the wait for the nightly run and the 2 weeks of copies, **every copy is gone within 4 weeks** of the request (22 days at most). On Workers Paid the restore history is the longer one, and the figure is 6 weeks. The privacy page states the figure for the plan in use, and is changed before an upgrade. The page where a user deletes their account says the date of removal, and the privacy page says the figure.
 
 ### 4.4 Limits per account
 
@@ -382,7 +382,7 @@ The note pages look and work like the desktop app. Mockups: [All notes](mockups/
 | `/guide` | How to start, using notes, using the phone, questions and fixes |
 | `/privacy`, `/terms` | Plain-language pages |
 | `/invite` | Accept an invitation (section 4.1) |
-| `/signin`, `POST /logout` | Paste the account key; sign out |
+| `/signin`, `POST /logout` | Paste the account key; sign out (ends that sign-in on the server) |
 
 **Homepage**, from the top:
 
@@ -542,7 +542,7 @@ Lowering a limit never cuts a note's text or deletes a note that is not deleted:
 
 - Each account reaches only its own notes.
 - The server stores two pieces of personal data: the email address, and where the account's latest request came from (country and region, never the city). No name, no photo.
-- **No IP address is stored or logged.** The platform works out the location from it, and the server keeps only that, also in its request log. The privacy page says so, without naming the host: it can change.
+- **No IP address is stored or logged.** The platform works out the location from it, and the server keeps only that, on the account (the latest one, no history). The request log holds no location. The privacy page says so, without naming the host: it can change.
 - Note text and titles are encrypted in the database.
 - Logs never hold a token, account key, invite code, cookie, IP address or note text.
 
@@ -560,12 +560,13 @@ The measures behind these are in the [design, section 8](02-design.md#8-security
 |---|---|---|
 | `backups` table | One user's overwritten or wiped text; the user finds it in **Download my data** and copies it back | Section 7.4 |
 | D1 Time Travel (built in) | The whole database | 7 days on the free plan, 30 on Workers Paid |
+| A weekly export, on the owner's laptop | The whole database, if the Cloudflare account or the database is lost | The last 2 copies ([design 12.5](02-design.md#125-a-copy-outside-cloudflare)) |
 
 Note text in both is encrypted with the server's note key: without that key neither can be read.
 
-Version 1.0 keeps no other copy. If the database is deleted, or damage goes unnoticed for longer than Time Travel reaches back, the only other copies are what people saved with **Download my data**. The terms say so.
+If damage goes unnoticed for longer than the last copy reaches back, the only other copies are what people saved with **Download my data**. The terms say so.
 
-**Removed automatically, once a day:** accounts past their deletion date; notes deleted over `deleted_days` ago; backups past the age rule; accounts with no note text that have not been seen for 90 days; old `presence` rows (over a day); expired invitations.
+**Removed automatically, once a day**, in bounded batches (a run that reaches its budget carries on the next night): accounts past their deletion date; notes deleted over `deleted_days` ago; backups past the age rule; accounts with no note text that have not been seen for 90 days; old `presence` rows (over a day); expired invitations.
 
 Restoring the database: [design, section 12](02-design.md#12-operations).
 
@@ -715,5 +716,5 @@ The user clicks **Sign in with browser**, signs in with Google and presses **All
 | 2 | Are these limits right (20 000 characters a note, 20 backups, deleted notes for 7 days)? The owner set 7 notes and 1 000 writes a day, and no limit on accounts, on 2026-12-14 | Yes |
 | 3 | Are the app's identifier and keychain names (2.4) right? | Yes |
 | 4 | A save of 100 000 characters is over the free plan's CPU limit at times ([design, section 9.1](02-design.md#91-measured-in-step-s0)). Lower the top of the `max_note_chars` range to 50 000? | Kept at 100 000; the default is 20 000 |
-| 5 | Promise deletion within 7 weeks from the start, so that moving to Workers Paid changes nothing for users? | No: 3 weeks while on the free plan |
+| 5 | Promise deletion within 6 weeks from the start, so that moving to Workers Paid changes nothing for users? | No: 4 weeks while on the free plan |
 | 6 | Add an **Erase backups and deleted notes** button to the account page? It would show neither, and give a way to remove erased text (section 11) | No |

@@ -1,6 +1,6 @@
 # DeskNotes Server: Implementation plan
 
-**Status:** phases A and B done; phase C built, on staging and checked by hand · **Owner:** Tuan · **Last updated:** 2026-12-14
+**Status:** phases A to C done and on staging; phase D next, starting with the daily job (S5) · **Owner:** Tuan · **Last updated:** 2026-12-15
 
 The steps to version 1.0 and after it, in order. What the server does is in the [spec](01-server-specs.md); how it is built is in the [design](02-design.md).
 
@@ -13,9 +13,9 @@ Version 1.0 is the server and its web pages. The app, in [tuangatech/desknotes](
 | Phase | Steps | Result | State |
 |---|---|---|---|
 | A. Ready to code | Set-up, S0 | An empty project that deploys, and proof the free plan can carry it | Done |
-| B. Server core | S1, S2 | Notes sync through the API; invited users get tokens | Done, not deployed |
-| C. Web | S3, S4 | Notes in the browser and on the phone; admin pages | Not started |
-| D. Release | S5, S6 | Version 1.0 | Not started |
+| B. Server core | S1, S2 | Notes sync through the API; invited users get tokens | Done, on staging |
+| C. Web | S3, S4 | Notes in the browser and on the phone; admin pages | Done, on staging |
+| D. Release | S5, S6 | Version 1.0 | Next |
 | E. The app | after 1.0 | DeskNotes Community, in its own repository | Not started |
 
 ## 2. Phase A: ready to code
@@ -169,7 +169,7 @@ Not in S3: pages for backups and deleted notes, sharing clocks between devices, 
 
 Done when: the by-hand cases of [design 13](02-design.md#13-testing) pass, and the pages match the mockups.
 
-**Where S3 stands:** built, tested, deployed to staging and measured. The check by hand passed on 2026-12-14, sound at zero included. The pages were then brought in line with the mockups, except the **Menu** button of the phone mockups; those changes are not on staging yet. Of [design 13](02-design.md#13-testing), accepting an invitation on an iPhone is not confirmed.
+**Where S3 stands:** built, tested, deployed to staging and measured. The check by hand passed on 2026-12-14, sound at zero included. The pages were then brought in line with the mockups, except the **Menu** button of the phone mockups, and are on staging. Of [design 13](02-design.md#13-testing), accepting an invitation on an iPhone is not confirmed.
 
 **S4: admin pages**
 
@@ -203,21 +203,77 @@ Done when: an admin can invite and suspend an account, a changed interval is in 
 
 **S5: operations**
 
-- [ ] The daily job.
-- [ ] The job that re-encrypts with a new key ([design 8.5](02-design.md#85-encryption-of-note-text)).
-- [ ] Restore staging with Time Travel once, and correct [design 12](02-design.md#12-operations) with what happened.
-- [ ] On staging, before there are users: use up the daily requests and row writes once, and see what a client receives. The app must be able to read it as "try again" ([spec 7.3](01-server-specs.md#73-server-errors)). Until 00:00 UTC this stops everything on the account.
-- [ ] An uptime check on `/health`.
+In order. S5.1 to S5.3 come before anyone but the owner uses the server: without the daily job the note limit and the deletion promise do not hold, and until there is a copy outside Cloudflare every copy of the data is in one account. Version 1.0 stays on the free plan ([section 7](#7-decisions-after-the-review-of-2026-12-15)).
 
-Done when: staging is restored, and the replies to a used-up quota are written into [design 12.4](02-design.md#124-when-things-fail).
+*S5.1 The daily job* ([design 12.1](02-design.md#121-daily-job); what it removes: [spec 12](01-server-specs.md#12-backups-and-recovery))
+
+Why it is part of how the service works, not only clean-up: the note limit counts deleted notes too (up to 3 × `max_notes`, [design 6.1](02-design.md#61-concurrency)), so without the job a user who has made and deleted 21 notes can never make another (`409`); and accounts in `deleting` are never removed, which breaks the promise on the privacy page.
+
+- [ ] **Deletion timing.** `DELETE_DAYS` becomes 7 (`src/db/accounts.ts`). An admin's **Delete** sets `delete_after` to now, so the next run removes the account (`src/db/admin.ts`, and the text beside the button in `src/admin/accounts.ts`). Tests follow: `tests/accounts.test.ts`, `tests/helpers.ts`.
+- [ ] **What a user is told.** The delete screen says the date of removal and that they can cancel until then, and nothing more (`src/web/account.ts`). The privacy page says "within 4 weeks" (`src/web/site.ts`), the guide the 7 days.
+- [ ] `scheduled` handler in `src/index.ts`, calling `src/jobs/daily.ts`. `triggers.crons` is `0 3 * * *` in `wrangler.jsonc` **and in `env.staging`**: an environment does not inherit triggers.
+- [ ] The steps, in this order. Each one removes in bounded batches (at most 500 rows a statement, repeated) until nothing is left or the run's budget is used:
+  1. Expired invitations.
+  2. `presence` rows older than a day.
+  3. Notes deleted more than `deleted_days` ago. Their backups go with them: chunks first when there are many, so no single statement is large.
+  4. Backups older than 90 days, keeping the newest 3 of each note.
+  5. Accounts with no note text that have not been seen for 90 days.
+  6. Accounts past `delete_after`: their backups in chunks, then notes, tokens, invitations, presence, and last the account row.
+  7. Sign-out records past their expiry (S5.7).
+- [ ] **The budget.** A free-plan invocation may make a limited number of D1 calls (50 subrequests, to check) and 10 ms of CPU, and the job is all SQL. The run counts its calls and stops cleanly at a cap of about 40, leaving the rest for the next night. Measure a run on staging and set the cap from that.
+- [ ] **`daily_job_at` is written last, and only when every step ran to its end.** A run that stopped at its budget leaves it alone, so the dashboard's "older than 2 days" warning stays true. The next night carries on.
+- [ ] One log line with counts only: no id, address or text.
+- [ ] Safe to run twice, and two runs at once.
+- [ ] Tests, each rule and its opposite: a note deleted 6 days ago stays and one deleted 8 days ago goes; the newest 3 backups of a note stay however old; a removed account leaves no row in any table; a backlog larger than one run is finished by several runs, and only the last writes `daily_job_at`; a user stopped by the limit of 3 × `max_notes` can make a note after the job has run.
+- [ ] By hand: locally with `curl.exe "http://127.0.0.1:8099/cdn-cgi/local/scheduled"`; on staging with the cron set a few minutes ahead once, then back to 03:00. The dashboard line then shows the time.
+
+*S5.2 Re-encrypting with a new key* ([design 8.5](02-design.md#85-encryption-of-note-text))
+
+- [ ] `NOTE_KEY_2` is read when set; saves use the highest number. A step of the daily job, only while a row is not under the highest key: rows are picked by the key byte at the start of the stored text, decrypted and encrypted again, and written back only if the row has not changed (no new version, no new `updated_at`). Notes and backups.
+- [ ] **Open:** how many rows fit in one run's CPU. Measure on staging. If it is a handful a night, the step runs from a temporary extra cron (every few minutes) or from a button on the admin settings page, until none are left.
+- [ ] Tests: two keys side by side, one run, and a row changed while it runs is left for the next.
+- [ ] Try the whole rotation once on staging: add the key, run, remove the old key, read every note.
+
+*S5.3 A copy outside Cloudflare* ([design 12.5](02-design.md#125-a-copy-outside-cloudflare))
+
+- [ ] `npm run export-backup`: `wrangler d1 export desknotes --remote -c wrangler.local.jsonc`, written to a folder outside the project, on the encrypted disk, named by date. Keeps the last 2 and removes the others. Run by hand weekly or by the Task Scheduler at a quiet hour: D1 answers no queries while it exports.
+- [ ] **You:** decide where the folder is, and that the disk is encrypted.
+- [ ] `scripts/check-export.mjs`: loads an export into a throw-away local database, takes the note key from the environment, and decrypts one note and one backup. This proves that the key in the password manager opens what was exported. Nothing it reads or prints goes into a file.
+- [ ] The privacy page and [spec 4.3](01-server-specs.md#43-states) change with this: a removed account can remain in a copy for up to 2 weeks after the removal. Counting the 7 days of grace, the nightly run and those 2 weeks, **every copy is gone within 4 weeks** (22 days at most; 6 weeks on Workers Paid). Change them before the first copy is taken of real data.
+
+*S5.4 Restore drill* ([design 12.2](02-design.md#122-restore))
+
+- [ ] On staging: note the bookmark, change data on purpose (a deleted note, a changed text), restore to the bookmark, and check what came back.
+- [ ] Take a copy by S5.3, restore it into a local database and read a note with `check-export.mjs`.
+- [ ] Correct design 12 with what happened.
+
+*S5.5 A used-up quota*
+
+- [ ] On staging, before there are users: use up the daily requests, then the row writes, once, and see what a client receives. The app must be able to read it as "try again" ([spec 7.3](01-server-specs.md#73-server-errors)). Until 00:00 UTC this stops everything on the account, production included: do it when nobody is on it, and **You** approve the moment. Do it before any move to the paid plan, which has no daily request quota to use up.
+- [ ] Write the replies into [design 12.4](02-design.md#124-when-things-fail).
+
+*S5.6 Uptime check*
+
+- [ ] A free external checker on `/health` every 5 minutes, with an alert to the owner's email.
+
+*S5.7 Small fixes from the review*
+
+- [ ] **The log line without location.** `src/http/log.ts` stops writing country and region: with the account id on every request, 7 days of lines were a location history, against [design 4.4](02-design.md#44-where-users-are). The privacy page loses "also in the server's log". Tests: the line holds no location.
+- [ ] **Signing out ends the session on the server** ([design 4.2](02-design.md#42-credentials)). Migration 0004 `revoked_sessions (account_id, signed_in_at, expires_at)`; `POST /logout` adds a row; the query that reads the account on every request also tests for it. Tests: a copied cookie fails after sign-out, a later sign-in works, **Sign out everywhere** still works.
+- [ ] **The session key is imported once** per Worker instance and kept, as the note keys are (`src/auth/session.ts`).
+- [x] The design and plan match what was built (this change of 2026-12-15).
+
+Done when: staging has been restored, the replies to a used-up quota are written into design 12.4, the daily job has run on staging and the dashboard shows it, a copy exported from staging decrypts with its key, and the key rotation has been tried once.
 
 **S6: version 1.0**
 
-- [ ] **You:** read and approve the privacy and terms pages; give the contact address. Link both from the invitation page.
+- [ ] **You:** read and approve the privacy and terms pages; give the contact address. Link both from the invitation page. The privacy page then says: the deletion figure of S5.3 (4 weeks), no host named, no city, nothing about the law.
 - [ ] **You:** buy the domain ([design 11.2](02-design.md#112-cloudflare-account-and-domain)).
 - [ ] Domain attached; production set up as in [design 11.3](02-design.md#113-first-set-up); check that the rate limiting rule stops requests before the Worker.
+- [ ] `Strict-Transport-Security` gets `includeSubDomains`, as the domain is new and used for nothing else ([design 8.3](02-design.md#83-keeping-people-out-of-the-server)). Not `preload`.
+- [ ] **Cloudflare Access in front of `/admin`** ([design 8.6](02-design.md#86-what-the-owner-can-see)): free up to 50 users, a second factor with no code. The `ADMIN_EMAILS` check stays as a second layer, and the Worker also checks the Access token header so that a policy left off fails closed. To find out first: whether the free plan asks for a payment method, and that it covers the custom domain.
 - [ ] The security checks of [design 8.8](02-design.md#88-checked-before-version-10).
-- [ ] README: self-contained set-up, deploy, restore and security limits.
+- [ ] README: self-contained set-up, deploy, restore and security limits. A line in the set-up: if `wrangler dev` cannot find `workerd`, run `npm rebuild workerd` (it ran fine from a clean `npm ci` on 2026-12-15, so this is only for a machine that blocks install scripts).
 - [ ] **You:** make the server repository private.
 
 Done when: the server checklist of [spec 18.4](01-server-specs.md#184-checklists) is complete.
@@ -225,3 +281,28 @@ Done when: the server checklist of [spec 18.4](01-server-specs.md#184-checklists
 ## 6. Phase E: the app
 
 After 1.0, in [tuangatech/desknotes](https://github.com/tuangatech/desknotes) (public, [spec 18.3](01-server-specs.md#183-the-app-repository)): built to spec sections [2](01-server-specs.md#2-the-app), [6](01-server-specs.md#6-api) and [8](01-server-specs.md#8-what-clients-rely-on), and checked against the app checklist of [spec 18.4](01-server-specs.md#184-checklists). Then invite the first few users.
+
+Before starting, the contract between server and app becomes machine-readable: JSON Schemas for every request and reply, kept in this repository and copied to the app's, with `scripts/contract.mjs` checking the server's replies against them and the app's tests checking their fixtures against the same files. The app does its HTTP in Rust, so schemas serve it where TypeScript types would not. The server repository is private from 1.0, so the copy is the app's only source.
+
+## 7. Decisions after the review of 2026-12-15
+
+A review of the design and code made 13 points. Where each went:
+
+| Point | Decision |
+|---|---|
+| Workers Paid at launch | **No.** With no users there is nothing to pay for. The switch is made in the dashboard and needs no code, so waiting loses nothing. Move when the figures of [design 9](02-design.md#9-capacity-and-cost) say so, and plan the privacy page change first ([design 9.2](02-design.md#92-the-paid-plan)). The risk that anyone can use up the daily quota stays accepted ([spec 11](01-server-specs.md#11-security-and-privacy)) |
+| The daily job | Yes: S5.1, before any other user |
+| A copy outside Cloudflare | Yes, on the owner's laptop, the last 2 copies: S5.3 |
+| How long a deleted account stays | The user's delete waits 7 days, so they can change their mind; an admin's delete is removed at the next run, as nobody can cancel it. The delete screen says only the date. With 2 copies kept, every copy is gone within 4 weeks, and the privacy page says so |
+| Access in front of `/admin` | Yes, at S6 |
+| Location in the log | Yes: S5.7 |
+| Signing out on the server | Yes, as a list of revoked sign-ins and not a session table: S5.7 |
+| Machine-readable contract | Yes, at the start of phase E |
+| One way to enforce the daily write limit | Not for `saveNote`: its count is read in the batch that reads the note, so one statement would save nothing, and it is the most important path. Later, after 1.0, for `setColor` and `deleteNote`, which would save a round trip each. The shared settings and store middleware is a tidy-up and waits too |
+| Docs repeat code and have drifted | Yes: stale lines fixed, and the design now links to the schema, pruning, invitation and script files instead of copying them |
+| The session key imported once | Yes: S5.7 |
+| A wrong, well-formed token costs a read | Doc only ([design 4.1](02-design.md#41-pipeline)) |
+| `includeSubDomains` | Yes, at S6 |
+| `npm ci` and workerd | Not reproduced; a README line at S6 |
+
+Later, not for 1.0: drop the `city` column in a migration (it has been empty since 2026-12-15); the phone mockups' **Menu** button; `setColor` and `deleteNote` as one conditional statement each.
