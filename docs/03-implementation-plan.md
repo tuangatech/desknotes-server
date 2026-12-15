@@ -236,10 +236,10 @@ Why it is part of how the service works, not only clean-up: the note limit count
 
 *S5.3 A copy outside Cloudflare* ([design 12.5](02-design.md#125-a-copy-outside-cloudflare))
 
-- [ ] `npm run export-backup`: `wrangler d1 export desknotes --remote -c wrangler.local.jsonc`, written to a folder outside the project, on the encrypted disk, named by date. Keeps the last 2 and removes the others. Run by hand weekly or by the Task Scheduler at a quiet hour: D1 answers no queries while it exports.
-- [ ] **You:** decide where the folder is, and that the disk is encrypted.
-- [ ] `scripts/check-export.mjs`: loads an export into a throw-away local database, takes the note key from the environment, and decrypts one note and one backup. This proves that the key in the password manager opens what was exported. Nothing it reads or prints goes into a file.
-- [ ] The privacy page and [spec 4.3](01-server-specs.md#43-states) change with this: a removed account can remain in a copy for up to 2 weeks after the removal. Counting the 7 days of grace, the nightly run and those 2 weeks, **every copy is gone within 4 weeks** (22 days at most; 6 weeks on Workers Paid). Change them before the first copy is taken of real data.
+- [x] `npm run export-backup` (`-- --env staging` for staging): `wrangler d1 export` of the deployed database, written to `weekly-backup/`, named by date. Keeps the last 2 of that database and removes the others, only after the new copy is in place; refuses a folder in the project that git does not ignore. Tried on staging: 328 KB, 2 kept and 1 removed with older files made by hand. Run by hand weekly or by the Task Scheduler at a quiet hour: D1 answers no queries while it exports.
+- [x] **You:** the folder is `weekly-backup/` in the project, listed in `.gitignore`, on the owner's laptop with disk encryption (decided 2026-12-15).
+- [x] `npm run check-export` (`scripts/check-export.mjs`): loads an export into a database in memory, takes the note key from the environment, and decrypts one note and one backup. This proves that the key in the password manager opens what was exported. Nothing it reads or prints goes into a file. Tried on a staging copy: it loads, a wrong key fails every row, and a copy made with a known test key reads 19 notes and 11 backups. `tests/export-check.test.ts` proves its decryption agrees with the server's. **Open for the real key:** run it once on a copy of production, with the note key from the password manager.
+- [x] The privacy page and [spec 4.3](01-server-specs.md#43-states) change with this: a removed account can remain in a copy for up to 2 weeks after the removal. Counting the 7 days of grace, the nightly run and those 2 weeks, **every copy is gone within 4 weeks** (22 days at most; 6 weeks on Workers Paid). Change them before the first copy is taken of real data.
 
 *S5.4 Restore drill* ([design 12.2](02-design.md#122-restore))
 

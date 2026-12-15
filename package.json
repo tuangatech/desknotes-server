@@ -14,7 +14,9 @@
     "migrate:local": "wrangler d1 migrations apply desknotes --local",
     "seed": "node scripts/seed.mjs",
     "invite": "node scripts/invite.mjs",
-    "contract": "node scripts/contract.mjs"
+    "contract": "node scripts/contract.mjs",
+    "export-backup": "node scripts/export-backup.mjs",
+    "check-export": "node --disable-warning=ExperimentalWarning scripts/check-export.mjs"
   },
   "devDependencies": {
     "@cloudflare/vitest-plugin": "^1.11.3",

@@ -356,7 +356,7 @@ A D1 database has no public address and no password to guess. There are two ways
 | The laptop | Disk encryption and a locked screen: `wrangler login` leaves a credential on it |
 | GitHub | Second factor on the login: the code there is what gets deployed |
 | The encryption key | A Worker secret. The only other copy is in the owner's password manager, never in the project folder or git |
-| Copies of data | No export of production is kept in the project folder or in git. The weekly copy of 12.5 goes to an encrypted disk outside it. Staging and local development hold test data only, with their own secrets |
+| Copies of data | No export of production is committed to git. The weekly copy of 12.5 goes to `weekly-backup/`, which git ignores, on the owner's encrypted laptop; the script refuses a folder in the project that git does not ignore. Staging and local development hold test data only, with their own secrets |
 | Extra addresses | `preview_urls` off: preview addresses run old versions against the production database. `workers_dev` off once the domain is in use, so that nothing goes around the domain's rules |
 
 D1 encrypts data at rest and in transit ([Cloudflare's page](https://developers.cloudflare.com/d1/reference/data-security/)). That protects against someone reaching Cloudflare's disks or cables, not against someone signed in to the account. The server's own encryption of note text comes on top (section 8.5).
@@ -786,11 +786,11 @@ Time Travel is inside the same account as the database. If the login is compromi
 
 | | |
 |---|---|
-| What | `wrangler d1 export desknotes --remote -c wrangler.local.jsonc`, run by `npm run export-backup`. The note text in it is encrypted; the emails, locations and token hashes are not, so it is personal data and is kept as such |
-| Where | A folder outside the project and outside git, on a disk with full-disk encryption. Never next to the note key, which stays in the password manager |
+| What | `npm run export-backup` (`scripts/export-backup.mjs`): `wrangler d1 export` of the deployed database (`-- --env staging` for staging), through `wrangler.local.jsonc`, written under a temporary name and renamed once it holds the tables. The note text in it is encrypted; the emails, locations and token hashes are not, so it is personal data and is kept as such |
+| Where | `weekly-backup/` in the project folder, listed in `.gitignore`, on the owner's laptop with disk encryption (`BACKUP_DIR` names another folder). One file a day, `desknotes-<date>.sql`. Never next to the note key, which stays in the password manager |
 | When | Weekly, by hand or by the Task Scheduler, at a quiet hour: D1 answers no queries while it exports, which at this size is short |
-| Kept | The last 2 copies; the script removes older ones |
-| Checked | `scripts/check-export.mjs` loads a copy into a throw-away local database and decrypts a note and a backup with the key from the environment. Run in the restore drill, and now and then after it |
+| Kept | The last 2 copies of that database; the script removes older ones, and only after the new one is safe |
+| Checked | `npm run check-export` (`scripts/check-export.mjs`) loads the newest copy into a database in memory, so nothing is written, and decrypts the text and title of every note and backup with `NOTE_KEY_1`, `NOTE_KEY_2`, … from the environment. It prints counts only and fails if any row cannot be read. Run in the restore drill, and now and then after it |
 | The deletion promise | A removed account can remain in a copy until that copy is removed. Removal is 7 days after the request (an admin's delete: the next run), the nightly run can add a day, and a copy is kept 2 weeks, so **every copy is gone within 4 weeks** of the request (22 days at most; 6 weeks on Workers Paid, where Time Travel keeps 30 days). The privacy page and [spec 4.3](01-server-specs.md#43-states) say so before the first copy of real data is taken |
 
 It is a copy to recover from a lost account or database, not a way to restore one user's text: that is their backups and **Download my data**.

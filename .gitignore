@@ -4,3 +4,4 @@ node_modules/
 wrangler.local.jsonc
 worker-configuration.d.ts
 public/app/
+weekly-backup/
