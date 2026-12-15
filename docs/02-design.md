@@ -746,7 +746,7 @@ All of it is SQL, so that it fits the CPU limit. In this order, each in bounded 
 6. Accounts past `delete_after`: backups in chunks, then notes, tokens, invitations, presence, and the account row last.
 7. Revoked sign-ins past their expiry (4.2).
 
-- **A budget.** A run counts its D1 calls and stops cleanly at a cap (a free-plan invocation may make few subrequests: to check, and set from a measured run in step S5). What is left waits for the next night.
+- **A budget.** A run stops cleanly after 6 rounds, each one D1 call for every step. On staging 3 rounds took 7 ms of CPU (limit 10) and 139 ms of wall time, so 6 is the safe cap on the free plan. What is left waits for the next night.
 - **`daily_job_at` is written last, and only after every step ran to its end.** A run that stopped at its budget leaves it alone, so the dashboard's warning that the job is more than 2 days old stays true.
 - It is safe to run twice, or twice at once: every statement removes only what is due.
 - It writes one log line with counts, and no id, address or text.

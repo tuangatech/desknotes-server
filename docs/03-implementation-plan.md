@@ -220,12 +220,12 @@ Why it is part of how the service works, not only clean-up: the note limit count
   5. Accounts with no note text that have not been seen for 90 days.
   6. Accounts past `delete_after`: their backups in chunks, then notes, tokens, invitations, presence, and last the account row.
   7. Sign-out records past their expiry: added with S5.7.
-- [x] **The budget.** A free-plan invocation may make a limited number of D1 calls (50 subrequests, to check) and 10 ms of CPU, and the job is all SQL. The run stops cleanly after 40 rounds, leaving the rest for the next night. **Still to do on staging:** read the CPU time and the number of calls of a real run, and set `MAX_ROUNDS` from that.
+- [x] **The budget.** A free-plan invocation may make a limited number of D1 calls (50 subrequests, to check) and 10 ms of CPU, and the job is all SQL. The run stops cleanly after `MAX_ROUNDS` rounds, leaving the rest for the next night. **Measured on staging on 2026-12-15** with a backlog of 1 500 backups and a deleted note: 3 rounds, 7 ms CPU, 139 ms wall time, outcome ok. As each round adds CPU time against a limit of 10 ms, the cap is **6** (3 000 rows a statement a night). Revisit it if a night ever stops early on a real backlog.
 - [x] **`daily_job_at` is written last, and only when every step ran to its end.** A run that stopped at its budget leaves it alone, so the dashboard's "older than 2 days" warning stays true. The next night carries on.
 - [x] One log line with counts only: no id, address or text.
 - [x] Safe to run twice, and two runs at once (every statement removes only what is due).
 - [x] Tests (`tests/job.test.ts`, 16 cases), each rule and its opposite: a note deleted 6 days ago stays and one deleted 8 days ago goes; the newest 3 backups of a note stay however old; a removed account leaves no row in any table; a backlog larger than one run is finished by several runs, and only the last writes `daily_job_at`; a user stopped by the limit of 3 × `max_notes` can make a note after the job has run.
-- [ ] By hand: done locally on 2026-12-15 (`curl.exe "http://127.0.0.1:8099/cdn-cgi/handler/scheduled"` removed a due note and its backup and wrote the time). Still to do: on staging with the cron set a few minutes ahead once, then back to 03:00. The dashboard line then shows the time.
+- [x] By hand: locally on 2026-12-15 (`curl.exe "http://127.0.0.1:8099/cdn-cgi/handler/scheduled"` removed a due note and its backup and wrote the time), and on staging with a temporary cron, then back to 03:00. A change of cron takes up to 15 minutes to reach Cloudflare's scheduler: a time a few minutes ahead is missed, so use `*/5 * * * *` for the test and watch the data.
 
 *S5.2 Re-encrypting with a new key* ([design 8.5](02-design.md#85-encryption-of-note-text))
 

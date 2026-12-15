@@ -7,8 +7,11 @@ import { loadSettings } from "../db/settings";
 
 /** Rows a statement removes in one round. */
 export const ROWS_PER_STATEMENT = 500;
-/** Rounds in one run: each is one D1 call, and a free-plan invocation may make few (design 12.1). */
-export const MAX_ROUNDS = 40;
+/**
+ * Rounds in one run: each is one D1 call. On staging 3 rounds took 7 ms of CPU against the free plan's 10,
+ * so a run stops at 6 and the next night carries on (design 12.1).
+ */
+export const MAX_ROUNDS = 6;
 /** Backups older than this are removed, except each note's newest 3 (spec 7.4). */
 const BACKUP_DAYS = 90;
 
