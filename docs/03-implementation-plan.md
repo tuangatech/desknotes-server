@@ -229,9 +229,9 @@ Why it is part of how the service works, not only clean-up: the note limit count
 
 *S5.2 Re-encrypting with a new key* ([design 8.5](02-design.md#85-encryption-of-note-text))
 
-- [ ] `NOTE_KEY_2` is read when set; saves use the highest number. A step of the daily job, only while a row is not under the highest key: rows are picked by the key byte at the start of the stored text, decrypted and encrypted again, and written back only if the row has not changed (no new version, no new `updated_at`). Notes and backups.
+- [x] `NOTE_KEY_2` is read when set; saves use the highest number. A step of the daily job, only while a row is not under the highest key: rows are picked by the key byte at the start of the stored text, decrypted and encrypted again, and written back only if the row has not changed (no new version, no new `updated_at`). Notes and backups. Built in `src/jobs/reencrypt.ts`, called at the end of `runDaily` ([design 12.1](02-design.md#121-daily-job)); 20 rows a run (`REENCRYPT_ROWS`).
 - [ ] **Open:** how many rows fit in one run's CPU. Measure on staging. If it is a handful a night, the step runs from a temporary extra cron (every few minutes) or from a button on the admin settings page, until none are left.
-- [ ] Tests: two keys side by side, one run, and a row changed while it runs is left for the next.
+- [x] Tests (`tests/rotation.test.ts`, 10 cases): the prefix of every key number, two keys side by side, one run, a row changed while it runs is left for the next, a row that cannot be read fails the run after the others are written, nothing happens with one key.
 - [ ] Try the whole rotation once on staging: add the key, run, remove the old key, read every note.
 
 *S5.3 A copy outside Cloudflare* ([design 12.5](02-design.md#125-a-copy-outside-cloudflare))
@@ -243,9 +243,9 @@ Why it is part of how the service works, not only clean-up: the note limit count
 
 *S5.4 Restore drill* ([design 12.2](02-design.md#122-restore))
 
-- [ ] On staging: note the bookmark, change data on purpose (a deleted note, a changed text), restore to the bookmark, and check what came back.
-- [ ] Take a copy by S5.3, restore it into a local database and read a note with `check-export.mjs`.
-- [ ] Correct design 12 with what happened.
+- [x] On staging: note the bookmark, change data on purpose (a deleted note, a changed text), restore to the bookmark, and check what came back. Done 2026-12-15: every count returned to its value before; the Worker kept serving.
+- [x] Take a copy by S5.3 and restore it into a local database: done, the counts match staging. **You, when you like:** run `npm run check-export -- --env staging` with the staging `NOTE_KEY_1` from the password manager, to read the notes of a real copy (the check itself was proved with a known test key in S5.3).
+- [x] Correct design 12 with what happened (12.2).
 
 *S5.5 A used-up quota*
 

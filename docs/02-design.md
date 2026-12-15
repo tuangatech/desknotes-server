@@ -407,7 +407,7 @@ The server encrypts note text before it reaches D1, and decrypts it after readin
 | When it fails | A missing or wrong key, or damaged data, is a `503`. Nothing is shown as empty and nothing is overwritten |
 
 - **Losing the key loses every note and backup.** Cloudflare does not show a secret again, so the key goes into the owner's password manager before the first real note.
-- **Replacing the key:** add `NOTE_KEY_2`. The Worker writes with the highest number and reads with whichever the bytes carry. A job re-encrypts the old rows, then the old secret is removed. Keep the old key in the password manager for as long as Time Travel can bring those rows back (7 days on the free plan, 30 on the paid one).
+- **Replacing the key:** add `NOTE_KEY_2`. The Worker writes with the highest number and reads with whichever the bytes carry. The daily job re-encrypts the old rows (12.1), a few at a time, then the old secret is removed. Keep the old key in the password manager for as long as Time Travel can bring those rows back (7 days on the free plan, 30 on the paid one).
 - **It protects against** a copy of the database getting out: an export, a look in the D1 console, a stolen API token that reaches only D1, a query gone wrong.
 - **It does not protect against** whoever controls the Cloudflare account, who can deploy code that uses the key. It is not end-to-end encryption.
 
@@ -752,11 +752,22 @@ All of it is SQL, so that it fits the CPU limit. In this order, each in bounded 
 - It writes one log line with counts, and no id, address or text.
 - The 3 × `max_notes` limit of 6.1 clears only when the job removes deleted notes, so a user at that count waits at most `deleted_days` days.
 
-**Re-encrypting** (8.5) is a step of the same job, active only while a row is not under the highest key number. Which rows is told by the key byte at the start of the stored text. A row is written back only if it has not changed meanwhile, and keeps its version and times. How many rows fit in one run's CPU is measured in step S5; if it is few, the step runs from a temporary extra cron or from the admin settings page until none are left.
+**Re-encrypting** (8.5) is the last part of the same run (`src/jobs/reencrypt.ts`), after the deletions so that a key problem cannot hold them back. It does nothing, and costs no query, while only `NOTE_KEY_1` is set. Otherwise it takes up to `REENCRYPT_ROWS` rows (20) that are not under the highest key, notes first, then backups. Which rows is told by the first two characters of the stored text: they hold the key number and 4 bits of the IV, so each key has 16 possible prefixes (`prefixesOf`), and SQL needs no decoding. Each row is decrypted and encrypted again in the Worker, and written back with `WHERE content = <what was read>`, so a save that landed meanwhile wins and the row waits for the next run; the version and `updated_at` stay as they were. A row that cannot be decrypted (its key is gone) is left as it is, the others are written, and the run then fails, so it shows as a failed run. This is the one step that holds note text in memory; it logs only `{done, left}`.
+
+The run reports `reencrypted: {done, left}` in its log line while a second key is set. The owner repeats the job (below) until `left` is 0, and only then removes the old secret.
 
 ### 12.2 Restore
 
-`wrangler d1 time-travel restore desknotes --timestamp=<time>` (or `--bookmark=`). It rewinds **every account**, so it is only for damage to everyone's data; one user's lost text is in their backups, which **Download my data** includes. Writes made after that point are gone. The restored text is still encrypted, so the key of that time is needed. Clients still hold their local copies, but send only text that was not yet saved. The drill is run once on staging before release (step S5): note the bookmark, change data on purpose, restore, and write down what came back and how long it took. The weekly copy of 12.5 is restored into a local database in the same drill, to prove that the key in the password manager opens it.
+`wrangler d1 time-travel restore DB --bookmark=<bookmark> -c wrangler.local.jsonc` (add `--env staging` for staging; `--timestamp=<time>` also works). The binding name `DB` serves for both databases. It rewinds **every account**, so it is only for damage to everyone's data; one user's lost text is in their backups, which **Download my data** includes. Writes made after that point are gone. The restored text is still encrypted, so the key of that time is needed. Clients still hold their local copies, but send only text that was not yet saved. 
+
+**The drill, run on staging on 2026-12-15.** `time-travel info` gave the bookmark. Then a note was deleted, another note's version raised, an account added and a backup removed (accounts 5 to 6, deleted notes 7 to 8, backups 11 to 10, versions 80 to 180). `time-travel restore --bookmark` put every count back exactly (5 accounts, 19 notes, 7 deleted, 11 backups, versions 80, 172 496 bytes), the migration table too. The command came back within the one call; it was not timed. What it taught:
+
+- The restore asks for a yes; in a script it answers yes by itself, so **never run it from a script without reading the bookmark first**.
+- It prints the bookmark from just before the restore. Write it down: restoring to it undoes the restore.
+- The Worker kept serving (`/health` 200) with no new deploy. Everything written after the bookmark is gone, sign-out records and daily-job time included, so a restored database may need the daily job run again.
+- Take the bookmark **before** a risky migration (11.4, step 3).
+
+**A copy into a local database.** The weekly copy of 12.5 loads with `wrangler d1 execute DB --local --persist-to <folder> --file <copy>.sql`; the counts match staging (5 accounts, 19 notes, 11 backups). `npm run check-export` decrypts it with the key from the password manager (12.5). Run the whole of it once on a copy of production before release.
 
 ### 12.3 Watching it
 

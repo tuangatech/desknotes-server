@@ -12,6 +12,8 @@ export interface NoteCipher {
   encrypt(account: AccountId, uid: string, field: Field, text: string): Promise<string>;
   /** Throws on a missing or wrong key, damaged data, or bytes of another account, note or field. */
   decrypt(account: AccountId, uid: string, field: Field, stored: string): Promise<string>;
+  /** The number of the key that writes: the highest NOTE_KEY_n that is set. */
+  newestKey(): number;
 }
 
 const IV_BYTES = 12;
@@ -37,6 +39,18 @@ function boundTo(account: AccountId, uid: string, field: Field): Uint8Array {
   return new TextEncoder().encode(JSON.stringify([account, uid, field]));
 }
 
+const BASE64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+/**
+ * The first two characters of every stored value that key `number` wrote. The first byte is the key
+ * number; two base64 characters carry it and 4 bits of the random IV, so there are 16 of them.
+ * SQL cannot decode base64, but it can tell by these two characters which key a row is under.
+ */
+export function prefixesOf(number: number): string[] {
+  const first = BASE64[number >> 2]!;
+  return Array.from({ length: 16 }, (_, iv) => first + BASE64[((number & 3) << 4) | iv]!);
+}
+
 /** The cipher over the note keys among the Worker's secrets. */
 export function noteCipher(env: object): NoteCipher {
   const secrets = env as Record<string, unknown>;
@@ -59,6 +73,8 @@ export function noteCipher(env: object): NoteCipher {
   }
 
   return {
+    newestKey: newestNumber,
+
     async encrypt(account, uid, field, text) {
       if (text === "") return "";
       const number = newestNumber();

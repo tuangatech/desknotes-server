@@ -2,8 +2,10 @@
 // The daily job (design 12.1, spec 12): removes what is due, in rounds of bounded statements, and notes
 // the time only when a round found nothing left. Safe to run twice.
 
+import type { NoteCipher } from "../db/crypto";
 import { markDone, removeDue, STEPS } from "../db/jobs";
 import { loadSettings } from "../db/settings";
+import { reencrypt, type ReencryptResult } from "./reencrypt";
 
 /** Rows a statement removes in one round. */
 export const ROWS_PER_STATEMENT = 500;
@@ -21,12 +23,22 @@ export interface DailyResult {
   rounds: number;
   /** Rows removed, by step. */
   removed: Record<string, number>;
+  /** Only while a newer note key is set: rows moved to it in this run, and rows still under an older one. */
+  reencrypted?: ReencryptResult;
 }
 
-/** One run of the job. `rounds` and `rows` can be lowered, to test a backlog. */
+/**
+ * One run of the job. `rounds` and `rows` can be lowered, to test a backlog. With a `cipher`, the run ends by
+ * moving a few rows to the newest note key (design 8.5); without one, notes are not touched.
+ */
 export async function runDaily(
   db: D1Database,
-  { rounds = MAX_ROUNDS, rows = ROWS_PER_STATEMENT }: { rounds?: number; rows?: number } = {},
+  {
+    rounds = MAX_ROUNDS,
+    rows = ROWS_PER_STATEMENT,
+    cipher,
+    keyRows,
+  }: { rounds?: number; rows?: number; cipher?: NoteCipher; keyRows?: number } = {},
 ): Promise<DailyResult> {
   const { deleted_days } = await loadSettings(db);
   const removed = Object.fromEntries(STEPS.map(({ name }) => [name, 0]));
@@ -42,7 +54,21 @@ export async function runDaily(
 
   // Last, and only when nothing was left: the dashboard warns when this is old.
   if (finished) await markDone(db);
+  // After the deletions, so that a key problem cannot hold them back.
+  let reencrypted: ReencryptResult | undefined;
+  let failure: unknown;
+  if (cipher) {
+    try {
+      const result = await reencrypt(db, cipher, keyRows);
+      // Nothing is printed while only key 1 exists.
+      if (cipher.newestKey() > 1) reencrypted = result;
+    } catch (error) {
+      failure = error;
+    }
+  }
+
   // Counts only: no id, address or text.
-  console.log(JSON.stringify({ job: "daily", finished, rounds: made, removed }));
-  return { finished, rounds: made, removed };
+  console.log(JSON.stringify({ job: "daily", finished, rounds: made, removed, ...(reencrypted && { reencrypted }) }));
+  if (failure) throw failure;
+  return { finished, rounds: made, removed, ...(reencrypted && { reencrypted }) };
 }
