@@ -14,8 +14,8 @@
   // Automatic invocation logs would record IP addresses.
   "observability": { "enabled": true, "logs": { "invocation_logs": false } },
   "d1_databases": [{ "binding": "DB", "database_name": "desknotes", "database_id": "local" }],
-  // Names the secrets for the types and for deploy. Locally they come from .dev.vars.
-  "secrets": { "required": ["SESSION_SECRET", "NOTE_KEY_1", "ADMIN_EMAILS"] },
+  // Names the secrets for the types and for deploy. Locally they come from .dev.vars. The note keys (NOTE_KEY_1, NOTE_KEY_2, ...) are not listed: after a key rotation the old one is deleted, and a deploy that required it would fail (design 8.5).
+  "secrets": { "required": ["SESSION_SECRET", "ADMIN_EMAILS"] },
   "ratelimits": [{ "name": "LIMIT", "namespace_id": "1001", "simple": { "limit": 120, "period": 60 } }],
   // The daily job (design 12.1). An environment does not inherit triggers.
   "triggers": { "crons": ["0 3 * * *"] },
@@ -23,7 +23,7 @@
     "staging": {
       "workers_dev": true,
       "d1_databases": [{ "binding": "DB", "database_name": "desknotes-staging", "database_id": "local-staging" }],
-      "secrets": { "required": ["SESSION_SECRET", "NOTE_KEY_1", "ADMIN_EMAILS"] },
+      "secrets": { "required": ["SESSION_SECRET", "ADMIN_EMAILS"] },
       "ratelimits": [{ "name": "LIMIT", "namespace_id": "1002", "simple": { "limit": 120, "period": 60 } }],
       "triggers": { "crons": ["0 3 * * *"] }
     }

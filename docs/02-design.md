@@ -765,6 +765,8 @@ The run reports `reencrypted: {done, left}` in its log line while a second key i
 
 If a row cannot be read, the run fails and the log says how many: do not remove the old key until that is explained.
 
+**Found by the trial:** `wrangler.jsonc` listed `NOTE_KEY_1` under `secrets.required`, so the first deploy after the old key was deleted failed. The note keys are no longer listed there (only `SESSION_SECRET` and `ADMIN_EMAILS`); a Worker with no note key answers `503` at the first read or save, not at deploy. The tests declare `NOTE_KEY_1` themselves (`tests/env.d.ts`).
+
 ### 12.2 Restore
 
 `wrangler d1 time-travel restore DB --bookmark=<bookmark> -c wrangler.local.jsonc` (add `--env staging` for staging; `--timestamp=<time>` also works). The binding name `DB` serves for both databases. It rewinds **every account**, so it is only for damage to everyone's data; one user's lost text is in their backups, which **Download my data** includes. Writes made after that point are gone. The restored text is still encrypted, so the key of that time is needed. Clients still hold their local copies, but send only text that was not yet saved. 
