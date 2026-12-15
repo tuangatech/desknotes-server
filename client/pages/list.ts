@@ -85,8 +85,11 @@ function draw(): void {
   el("#cards").replaceChildren(...notes.map((note) => card(note, unsent.get(note.uid)?.text)));
   if (notes.length === 0) el("#cards").replaceChildren(make("li", "soft none", "No notes yet. Press New."));
   const count = data.notes.length;
-  el("#count").textContent = `${count} of ${data.maxNotes} notes`;
-  el("#new").hidden = count >= data.maxNotes;
+  // The limit is said only when it stops something: New is gone, and this says why.
+  const full = count >= data.maxNotes;
+  el("#count").textContent = `You have the most notes there can be (${data.maxNotes}). Delete one to make another.`;
+  el("#count").hidden = !full;
+  el("#new").hidden = full;
 }
 
 async function send(): Promise<void> {

@@ -235,11 +235,11 @@ sitePages.get("/privacy", openToAll, async (c) => {
     legal("Privacy", [
       [
         "What we keep",
-        html`<p>Your email address, so that the person who runs the service knows who is who. The country, region and city of your latest visit. Your notes, stored encrypted, with the text a save replaced. The names you give your computers, their system and app version, and when each was last used. When your account was made and last used.</p>`,
+        html`<p>Your email address, so that the person who runs the service knows who is who. The country and region of your latest visit. Your notes, stored encrypted, with the text a save replaced. The names you give your computers, their system and app version, and when each was last used. When your account was made and last used.</p>`,
       ],
       [
         "What we do not keep",
-        html`<p>No IP address: Cloudflare works out the location from it, and only that is kept, also in the server’s log. No name, no photo, no password. No advertising and no tracking.</p>`,
+        html`<p>No IP address: the location is worked out from it and only the location is kept, also in the server’s log. No name, no photo, no password. No advertising and no tracking.</p>`,
       ],
       [
         "In your browser",
@@ -247,7 +247,7 @@ sitePages.get("/privacy", openToAll, async (c) => {
       ],
       [
         "Who can read your notes",
-        html`<p>You, and whoever runs the server or Cloudflare, which hosts it. Notes are <b>not</b> end-to-end encrypted. Do not keep passwords in them.</p>`,
+        html`<p>You, and whoever runs the service. Notes are <b>not</b> end-to-end encrypted. Do not keep passwords in them.</p>`,
       ],
       [
         "Text you erase",
@@ -258,8 +258,8 @@ sitePages.get("/privacy", openToAll, async (c) => {
         html`<p>A deleted note is removed after ${deleted_days} days. A deleted account is removed after ${DELETE_DAYS} days, and every copy is gone within 3 weeks of your request. An account that never held any text and has not been seen for 90 days is removed.</p>`,
       ],
       [
-        "Where it is",
-        html`<p>On Cloudflare, with the database in eastern North America. We give your data to nobody else, unless the law requires it.</p>`,
+        "Sharing",
+        html`<p>We give your data to nobody else.</p>`,
       ],
       [
         "Your data and questions",

@@ -112,11 +112,11 @@ describe("the session cookie", () => {
     expect(reply.status).toBe(503);
   });
 
-  it("records the visit and the location", async () => {
+  it("records the visit and the location, never the city", async () => {
     const user = await newAccount();
     await user.web("GET", "/account", { cf: { country: "VN", region: "Hanoi", city: "Hanoi" } });
     const row = await env.DB.prepare("SELECT country, city FROM accounts WHERE id = ?1").bind(user.id).first();
-    expect(row).toEqual({ country: "VN", city: "Hanoi" });
+    expect(row).toEqual({ country: "VN", city: null });
   });
 });
 

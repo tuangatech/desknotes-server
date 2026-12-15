@@ -94,9 +94,8 @@ ${LINKS[nav].map(
 
 function footer(contact: string): Html {
   return html`<footer>
-<span>Free, by invitation.</span>
 <a href="/guide">Guide</a>
-<a href="${APP_REPOSITORY}">Source code and problem reports on GitHub</a>
+<a href="${APP_REPOSITORY}" title="Source code and problem reports">GitHub</a>
 <a href="/privacy">Privacy</a>
 <a href="/terms">Terms</a>
 ${contact ? contactLink(contact) : ""}

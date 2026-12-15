@@ -84,7 +84,7 @@ flowchart LR
 | Browser code | TypeScript in `client/`, bundled by esbuild into `public/`; CodeMirror for typing a note | The note pages (section 4.7) |
 | Database | D1, plain SQL, Wrangler migrations | All state |
 | Encryption | Web Crypto, AES-256-GCM | Note text and titles, before they reach D1 (section 8.5) |
-| Location | `request.cf` | Country, region and city of each request (section 4.4) |
+| Location | `request.cf` | Country and region of each request (section 4.4) |
 | Static files | Workers static assets | Served without running the Worker, and not counted as requests |
 | Rate limit | Workers rate limiting binding | 120 a minute per account; by IP address before signing in. Approximate: it counts per Cloudflare location, and loosely (section 9.1) |
 | Jobs | One Cron Trigger | The daily clean-up |
@@ -176,7 +176,7 @@ No row returned by the first means the link was used, replaced or expired, and n
 
 Cloudflare works out where each request comes from and puts it on `request.cf`, on every plan ([Cloudflare's page](https://developers.cloudflare.com/workers/runtime-apis/request/)). So there is no location service to call, no IP address is sent to anyone else, and the server stores none.
 
-- **Kept:** country (two letters), region and city. Not latitude, longitude or postal code. Any of them can be missing.
+- **Kept:** country (two letters) and region. Not the city, latitude, longitude or postal code. Either can be missing. The `city` column stays in the table, always empty; a later migration can drop it.
 - **In the log:** on the line of each request (section 8.3).
 - **On the account:** the location of its latest request, written together with `last_seen_at`, at most hourly, so it costs no extra row write. The latest one only, no history.
 - **Shown to:** admins, as counts by country and region and per account. It is part of the user's export, and the privacy page says that it is kept.
@@ -502,7 +502,7 @@ D1 encrypts data at rest and in transit ([Cloudflare's page](https://developers.
 
 **Secrets.** `SESSION_SECRET`, `NOTE_KEY_1` and `ADMIN_EMAILS`, set with `wrangler secret put`; locally in `.dev.vars`, ignored by git. None in the repository.
 
-**Logs.** Cloudflare's automatic invocation logs are **turned off**: they record the full address and the request headers, the caller's IP address among them. The Worker writes its own line instead: route pattern, status, time, account id and location (country, region, city, section 4.4). Never a token, account key, invite code, cookie, IP address or note text. Cloudflare keeps logs at most 7 days, so the numbers about where users are come from the database.
+**Logs.** Cloudflare's automatic invocation logs are **turned off**: they record the full address and the request headers, the caller's IP address among them. The Worker writes its own line instead: route pattern, status, time, account id and location (country and region, section 4.4). Never a token, account key, invite code, cookie, IP address or note text. Cloudflare keeps logs at most 7 days, so the numbers about where users are come from the database.
 
 ### 8.4 Keeping one user away from another's notes
 

@@ -17,8 +17,8 @@ export function computerFrom(userAgent: string | undefined): Computer {
   return { appVersion: match?.[1] ?? null, system: match?.[2]?.toLowerCase() ?? null };
 }
 
-/** Country, region and city, as Cloudflare worked them out. No IP address (design 4.4). */
+/** Country and region, as the platform worked them out. No city, no IP address (design 4.4). */
 export function locationOf(request: Request): Location {
   const cf = request.cf as IncomingRequestCfProperties | undefined;
-  return { country: cf?.country ?? null, region: cf?.region ?? null, city: cf?.city ?? null };
+  return { country: cf?.country ?? null, region: cf?.region ?? null, city: null };
 }

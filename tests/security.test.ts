@@ -183,7 +183,7 @@ describe("the log line", () => {
       account: user.id,
       country: "VN",
       region: "Hanoi",
-      city: "Hanoi",
+      city: null,
     });
     for (const secret of [user.token, "203.0.113.9", "secret text", "secret-uid"]) expect(line).not.toContain(secret);
   });
@@ -206,7 +206,7 @@ describe("the record of use", () => {
   it("has the app's version and system, and where the request came from", async () => {
     const user = await newAccount();
     await user.list({ headers, cf: hanoi });
-    expect(await account(user.id)).toMatchObject(hanoi);
+    expect(await account(user.id)).toMatchObject({ country: "VN", region: "Hanoi", city: null });
     expect(await token(user.id)).toMatchObject({
       app_version: "1.4.0",
       system: "windows",
@@ -223,7 +223,7 @@ describe("the record of use", () => {
     const before = await token(user.id);
     await user.list({ headers, cf: { country: "FR" } });
     expect(await token(user.id)).toEqual(before);
-    expect(await account(user.id)).toMatchObject(hanoi);
+    expect(await account(user.id)).toMatchObject({ country: "VN", region: "Hanoi" });
 
     await env.DB.prepare("UPDATE accounts SET last_seen_at = datetime('now', '-2 hours') WHERE id = ?1")
       .bind(user.id)

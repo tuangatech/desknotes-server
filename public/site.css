@@ -113,9 +113,14 @@ nav.top { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 22px; pa
 .brand { display: flex; align-items: center; gap: 9px; margin-right: auto; color: var(--ink); font-weight: 700; text-decoration: none; white-space: nowrap; }
 nav.top a.link { color: var(--soft); font-weight: 600; font-size: 0.9rem; text-decoration: none; }
 nav.top a.link[aria-current] { color: var(--ink); }
-footer { display: flex; flex-wrap: wrap; gap: 8px 22px; padding: 22px clamp(14px, 4vw, 40px); border-top: 1px solid var(--line); font-size: 0.82rem; color: var(--soft); }
-footer span:first-child { margin-right: auto; }
-footer a { color: var(--soft); }
+footer { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 28px; padding: 16px clamp(14px, 4vw, 40px) max(16px, env(safe-area-inset-bottom)); border-top: 1px solid var(--line); font-size: 0.88rem; color: var(--soft); }
+footer a { display: inline-flex; align-items: center; justify-content: center; min-height: 40px; color: var(--soft); text-decoration: none; }
+footer a:hover { color: var(--ink); text-decoration: underline; }
+/* On a phone: two even columns, and an odd one out spans both. */
+@media (max-width: 560px) {
+  footer { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
+  footer a:last-child:nth-child(odd) { grid-column: 1 / -1; }
+}
 @media (max-width: 480px) { .brand .long { display: none; } nav.top { gap: 6px 16px; } }
 @media (max-width: 380px) { .brand img { display: none; } nav.top { gap: 6px 12px; } nav.top .button { min-height: 32px; padding: 0 12px; } }
 
@@ -326,7 +331,10 @@ li.none { list-style: none; }
 }
 .paper .head { display: flex; align-items: center; gap: 6px; flex: none; padding: 8px 10px; }
 .paper .head .push { flex: 1; }
-.paper .back { display: inline-flex; align-items: center; gap: 6px; padding: 6px 4px; color: var(--soft); font-weight: 600; font-size: 0.9rem; text-decoration: none; }
+/* The way out is named and 44 px tall at every width: an arrow alone is easy to miss on a phone. */
+.paper .back { display: inline-flex; align-items: center; gap: 2px; min-height: 44px; margin-left: -4px; padding: 0 10px 0 4px; border-radius: 10px; color: var(--tint); font-weight: 600; font-size: 1.05rem; text-decoration: none; }
+.paper .back svg.i { width: 24px; height: 24px; stroke-width: 2.2; }
+.paper .back:hover { background: var(--btn); }
 .paper .icon { background: transparent; }
 .paper .icon:hover, .paper .icon[aria-expanded="true"] { background: var(--btn); }
 .paper .notice { margin: 0 12px 8px; font-size: 0.85rem; }
@@ -374,7 +382,7 @@ dialog .actions { justify-content: flex-end; margin: 0; }
 #segments { display: flex; gap: 3px; }
 #segments i { width: 14px; height: 4px; border-radius: 2px; background: color-mix(in srgb, var(--accent) 22%, var(--field)); }
 #segments i.on { background: var(--accent); }
-@media (max-width: 440px) { #segments, .paper .back span { display: none; } }
+@media (max-width: 440px) { #segments { display: none; } }
 .paper #focus {
   --line: color-mix(in srgb, var(--accent) 14%, var(--field));
   --track: color-mix(in srgb, var(--accent) 22%, var(--field));

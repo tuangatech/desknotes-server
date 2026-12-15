@@ -54,6 +54,26 @@ describe("the public pages", () => {
   });
 });
 
+describe("what a page says about the service", () => {
+  it("says nothing of the host, the city or the law on the privacy page", async () => {
+    const page = await text(send("GET", "/privacy"));
+    for (const word of ["Cloudflare", "North America", "city", "the law"]) expect(page).not.toContain(word);
+  });
+
+  it("has a footer of links only", async () => {
+    const page = await text(send("GET", "/guide"));
+    const footer = /<footer>(.*?)<\/footer>/s.exec(page)![1]!;
+    expect(footer).not.toContain("by invitation");
+    expect(footer).not.toContain("<span");
+    expect([...footer.matchAll(/<a [^>]*>([^<]*)<\/a>/g)].map((match) => match[1]).slice(0, 4)).toEqual([
+      "Guide",
+      "GitHub",
+      "Privacy",
+      "Terms",
+    ]);
+  });
+});
+
 describe("All notes", () => {
   it("gives the page the notes and the text of each Focus, and of no other note", async () => {
     const user = await newAccount();

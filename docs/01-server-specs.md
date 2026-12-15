@@ -390,7 +390,7 @@ The note pages look and work like the desktop app. Mockups: [All notes](mockups/
 2. Three steps: download the app, make a token on the account page, paste it into the app.
 3. What it does: notes that stay on top, the same on every computer and the phone, lists and checkboxes, Focus, replaced text kept.
 4. What it is not: not end-to-end encrypted; free and best effort.
-5. Links: guide, the app's source code and problem reports on GitHub, privacy, terms.
+5. Links only, centred (two columns on a phone): guide, GitHub (the app's source code and problem reports), privacy, terms, and the contact address when one is set. No slogan.
 
 **Guide** topics: connect a computer with a token; a lost account key; add the web page to an iPhone home screen; lists and checkboxes; Focus; find replaced or deleted text in your download; "my note did not update" and "token refused"; download or delete your data.
 
@@ -425,11 +425,11 @@ Times are shown in the viewer's own time zone: the time of day for today, otherw
 - A note's card shows its title and time.
 - A Focus card has a dotted paper. It shows the task it is at (the one whose clock runs or is paused, else the first not done, else "All done"), the time, and a bar with "2 of 4".
 - A card with text not yet sent says **Not saved**.
-- Under the cards, how many of the allowed notes are in use: "5 of 7 notes".
+- The limit is not shown while there is room. At the limit **New** is gone, and one line under the cards says why: delete a note to make another.
 
 ### 9.4 A note
 
-- The whole page is the note's paper. The header has **All notes**, **+** (a new note) and a palette button.
+- The whole page is the note's paper. The header has **‹ Notes** (a back link, 44 px tall, its label shown at every width), **+** (a new note) and a palette button.
 - **The first line is the heading.** It is one plain-text editor, never HTML.
 - The palette button opens the **7 colours** (yellow, green, pink, purple, blue, gray, charcoal), **All notes** and **Delete…**. A note with no colour, or a name the page does not know, is blue. A colour picked before the note is first stored is sent after that save.
 - **Delete…** (not on `main`) asks first, and says that the note cannot be brought back here. It sends unsent text, then deletes and returns to the list.
@@ -541,8 +541,8 @@ Lowering a limit never cuts a note's text or deletes a note that is not deleted:
 ## 11. Security and privacy
 
 - Each account reaches only its own notes.
-- The server stores two pieces of personal data: the email address, and where the account's latest request came from (country, region and city). No name, no photo.
-- **No IP address is stored or logged.** Cloudflare works out the location from it, and the server keeps only that, also in its request log. The privacy page says so.
+- The server stores two pieces of personal data: the email address, and where the account's latest request came from (country and region, never the city). No name, no photo.
+- **No IP address is stored or logged.** The platform works out the location from it, and the server keeps only that, also in its request log. The privacy page says so, without naming the host: it can change.
 - Note text and titles are encrypted in the database.
 - Logs never hold a token, account key, invite code, cookie, IP address or note text.
 

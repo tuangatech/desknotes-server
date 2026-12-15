@@ -63,11 +63,11 @@ describe("the export", () => {
     for (const secret of ["dòng", "a deleted task", "hash", "key_hash"]) expect(text).not.toContain(secret);
   });
 
-  it("has the location", async () => {
+  it("has the location, without the city", async () => {
     const user = await newAccount();
     await user.list({ cf: { country: "VN", region: "Hanoi", city: "Hanoi" } });
     const { account } = await get<Overview>(user, "/account/export");
-    expect(account).toMatchObject({ country: "VN", region: "Hanoi", city: "Hanoi" });
+    expect(account).toMatchObject({ country: "VN", region: "Hanoi", city: null });
   });
 
   it("gives each note with its text, deleted ones too", async () => {

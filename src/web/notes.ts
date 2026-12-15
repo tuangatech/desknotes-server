@@ -60,7 +60,7 @@ notePages.get("/", signedIn("active"), async (c) => {
 </header>
 <ul id="cards" class="cards"></ul>
 ${connected ? "" : getStarted}
-<p id="count" class="soft count"></p>
+<p id="count" class="soft count" hidden></p>
 <noscript><p class="error">The notes need JavaScript.</p></noscript>
 </div>`,
     {
@@ -94,7 +94,7 @@ notePages.get("/new", signedIn("active"), (c) =>
 /** The header, the editors and the menu of one note or Focus: the script fills them. */
 const noteFrame = (main: boolean) => html`<div class="paper">
 <header class="head">
-<a class="back" href="/notes">${icon("back")}<span>All notes</span></a>
+<a class="back" href="/notes">${icon("back")}<span>Notes</span></a>
 <span id="progress" class="progress" hidden><span id="segments"></span><span id="tally"></span></span>
 <span id="editing" class="soft" hidden>Editing</span>
 <span class="push"></span>
