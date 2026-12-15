@@ -30,8 +30,8 @@ export interface PageOptions {
   footer?: boolean;
   /** Read by the page's script. */
   data?: unknown;
-  /** Names the look: "site", "app", "paper" or "admin". */
-  layout?: "site" | "app" | "paper" | "admin";
+  /** Names the look: "site", "app", "paper", "admin" or "auth". */
+  layout?: "site" | "app" | "paper" | "admin" | "auth";
   /** A note's colour and kind, so that the page is drawn right from the start. */
   color?: string;
   kind?: string;

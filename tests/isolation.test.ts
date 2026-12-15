@@ -197,7 +197,7 @@ const CASES: Record<string, (alice: User, bob: User) => Promise<void>> = {
     expect(page).toContain(bob.email);
     expect(page).not.toContain(alice.email);
     expect(page).not.toContain("alice-computer");
-    expect(page).toContain("Notes: 1 of 7");
+    expect(page).toMatch(/Notes<\/span> <span class="soft">1 of 7/);
   },
 
   async "POST /account/tokens"(alice, bob) {

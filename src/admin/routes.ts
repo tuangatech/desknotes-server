@@ -25,7 +25,7 @@ adminPages.get("/log", async (c) => {
     c,
     "Log",
     "/admin/log",
-    html`<h1>Log</h1>
+    html`<h1 class="sr">Log</h1>
 <section class="card">${
       lines.length > 0
         ? table(

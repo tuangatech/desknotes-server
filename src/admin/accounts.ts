@@ -70,8 +70,8 @@ accountRoutes.get("/", async (c) => {
     c,
     "Accounts",
     "/admin/accounts",
-    html`<h1>Accounts</h1>
-<section class="card"><form method="post" action="/admin/accounts/invite" class="inline">
+    html`<h1 class="sr">Accounts</h1>
+<section class="card"><form method="post" action="/admin/accounts/invite" class="inline invite">
 <label>Invite someone <input type="email" name="email" placeholder="Email address" required></label>
 <button class="primary">Make invitation link</button>
 </form></section>

@@ -1,6 +1,6 @@
 # DeskNotes Server: Design
 
-**Status:** draft; the notes API and accounts (steps S1 and S2) are built, nothing is deployed · **Owner:** Tuan · **Last updated:** 2026-12-14
+**Status:** draft; steps S1 to S4 are built and on staging, not in production · **Owner:** Tuan · **Last updated:** 2026-12-14
 
 The [spec](01-server-specs.md) says what the server does. This document says how it is built; the order of work is in the [implementation plan](03-implementation-plan.md). Where the two disagree about behaviour, the spec wins. Choices marked **(proposed)** are open to change.
 
@@ -615,6 +615,17 @@ A throw-away Worker on the free plan, with encrypted text stored as base64 (sect
 - **`ETag`:** Cloudflare turns `"18"` into `W/"18"` when it compresses the reply.
 - **Not tested:** what a client receives when the daily request or database quota is used up.
 
+**Measured again in step S3.6**, the real server on staging, 8 to 16 calls of each with 20 000 characters:
+
+| Call | CPU time, middle and worst |
+|---|---|
+| Save | 4 to 5 (12) |
+| List page, 7 notes | 3 to 5 (7) |
+| Note page | 3 to 5 (11) |
+| `GET /api/v1/notes` | 2 to 3 (4) |
+
+The worst values are over the limit now and then; no request was cut off. The rate limit is as loose as in S0: 300 calls over 20 parallel connections in 13 s all passed, so it is no protection against a burst.
+
 ### 9.2 The paid plan
 
 **Workers Paid** is at least $5 a month for one account and includes D1. Figures as read on 2026-12-14 from Cloudflare's pages for [Workers](https://developers.cloudflare.com/workers/platform/pricing/), [D1](https://developers.cloudflare.com/d1/platform/pricing/) and [D1 limits](https://developers.cloudflare.com/d1/platform/limits/).
@@ -756,7 +767,7 @@ flowchart TB
             w["Worker: desknotes<br/>custom domain"]
             db[("D1: desknotes")]
         end
-        subgraph stg["Staging (proposed)"]
+        subgraph stg["Staging"]
             ws["Worker: desknotes-staging<br/>workers.dev address"]
             dbs[("D1: desknotes-staging")]
         end
@@ -779,7 +790,7 @@ flowchart TB
 | Environment | For | Data |
 |---|---|---|
 | Local | Development and tests | A local D1 file |
-| Staging **(proposed)** | Trying a migration or a release, testing on a phone, and the restore drill | Test accounts only, never a copy of production |
+| Staging | Trying a migration or a release, testing on a phone, and the restore drill | Test accounts only, never a copy of production |
 | Production | Users | The real database |
 
 Staging is free, but its requests and rows count against the same daily quotas.

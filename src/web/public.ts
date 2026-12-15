@@ -24,7 +24,7 @@ export function keyPage(c: Context<AppEnv>, key: string, cookie: string, next: [
 <p class="soft small">Save it in a password manager before you go on.</p>
 <a class="button wide" href="${next[0]}">${next[1]}</a>
 </section>`,
-    { cookie, app: "account" },
+    { cookie, app: "account", layout: "auth" },
   );
 }
 
@@ -37,12 +37,13 @@ function signInPage(c: Context<AppEnv>, error?: string, status = 200) {
 <h1>Sign in</h1>
 ${error ? html`<p class="error" role="alert">${error}</p>` : ""}
 <form method="post" action="/signin">
-<label>Account key <input type="password" name="key" autocomplete="current-password" placeholder="Paste your key" required></label>
+<label>Account key <span class="reveal"><input id="key" type="password" name="key" autocomplete="current-password" placeholder="Paste your key" required>
+<button type="button" data-show="key" aria-pressed="false" hidden>Show</button></span></label>
 <button class="primary wide">Sign in</button>
 </form>
 <p class="soft small">Accounts are by invitation. Lost your key? Ask the person who invited you for a new link.</p>
 </section>`,
-    { status },
+    { status, layout: "auth", script: "/signin.js" },
   );
 }
 
@@ -71,7 +72,7 @@ publicPages.get("/invite", openToAll, (c) =>
 <p class="error" role="alert" hidden>This address has no invitation code. Open the whole link you were sent.</p>
 <noscript><p class="error">This page needs JavaScript.</p></noscript>
 </section>`,
-    { script: "/invite.js" },
+    { script: "/invite.js", layout: "auth" },
   ),
 );
 

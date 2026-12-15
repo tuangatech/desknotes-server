@@ -88,7 +88,7 @@ function focusSection(settings: FocusSettings): Html {
 }
 
 const meter = (label: string, value: string, used: number, most: number) => html`<li>
-<span>${label}: ${value}</span>
+<span class="split"><span>${label}</span> <span class="soft">${value}</span></span>
 <progress max="${most}" value="${Math.min(used, most)}">${value}</progress>
 </li>`;
 
@@ -100,16 +100,16 @@ function storageSection(usage: Usage, settings: Settings): Html {
 <h2>Storage used</h2>
 <ul class="meters">
 ${meter("Notes", `${usage.notes} of ${settings.max_notes}`, usage.notes, settings.max_notes)}
-${meter("Text of notes, deleted ones included", `${size(usage.noteBytes)} of ${size(notes)}`, usage.noteBytes, notes)}
+${meter("Text, deleted notes included", `${size(usage.noteBytes)} of ${size(notes)}`, usage.noteBytes, notes)}
 ${meter("Backups", `${size(usage.backupBytes)} of ${size(backups)}`, usage.backupBytes, backups)}
 </ul>
 <p class="soft small">Old backups are removed automatically.</p>
 </section>`;
 }
 
-const dataSection = html`<section class="card">
-<h2>Your data</h2>
-<p class="soft small">One JSON file with your account, every note and every backup, as readable text.</p>
+const dataSection = html`<section class="card split-card">
+<div><h2>Your data</h2>
+<p class="soft small">One JSON file with your account, every note and every backup, as readable text.</p></div>
 <button id="download" type="button" disabled>Download my data</button>
 <p id="download-status" role="status"></p>
 <noscript><p>Downloading needs JavaScript.</p></noscript>
@@ -187,19 +187,23 @@ ${storageSection(usage, settings)}
 ${dataSection}
 <section class="card">
 <h2>Sign-in</h2>
-${signOutForm}
+<ul class="rows">
+<li><span class="what">Sign out of this browser</span><form method="post" action="/logout"><button>Sign out</button></form></li>
+<li><span class="what">New account key<br><span class="soft small">The old one stops working. Computers keep syncing.</span></span>
 ${confirmed(
-  "New account key",
+  "New key",
   "/account/key",
   "The old key stops working and other browsers are signed out. Computers keep syncing.",
   "Yes, make a new key",
-)}
+)}</li>
+<li><span class="what">Sign out everywhere<br><span class="soft small">Every browser, this one too.</span></span>
 ${confirmed(
-  "Sign out everywhere",
+  "Sign out all",
   "/account/signout",
   "Every browser is signed out, this one too. Computers keep syncing.",
   "Yes, sign out everywhere",
-)}
+)}</li>
+</ul>
 </section>
 ${deleteSection}`,
   );

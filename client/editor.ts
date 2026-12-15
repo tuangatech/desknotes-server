@@ -18,6 +18,15 @@ const BOX_LENGTH = 3;
 /** A press that moves further than this is a selection or a scroll, not a click. */
 const CLICK_SLOP = 6;
 
+const boxMark = Decoration.mark({ class: "cm-box" });
+/** Each box is tinted, to show that it can be tapped. */
+const boxMarks = EditorView.decorations.compute(["doc"], (state) =>
+  Decoration.set(
+    NoteList.boxes(state.doc.toString()).map((at) => boxMark.range(at, at + BOX_LENGTH)),
+    true,
+  ),
+);
+
 /** Enter: the list rules on a list line, else a plain line break. */
 const enter: StateCommand = ({ state, dispatch }) => {
   if (state.readOnly) return false;
@@ -99,6 +108,7 @@ export function noteEditor(host: HTMLElement, styleNonce: string, onInput: () =>
         }),
         placeholder("Write something"),
         heading,
+        boxMarks,
         access.of(locked(false)),
         EditorView.updateListener.of((update) => {
           if (update.transactions.some((tr) => tr.docChanged && !tr.annotation(fromPage))) onInput();

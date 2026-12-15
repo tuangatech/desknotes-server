@@ -34,6 +34,24 @@ describe("the public pages", () => {
     await setSetting("latest_app", "1.2.3");
     expect(await text(send("GET", "/download"))).toContain("Version 1.2.3");
   });
+
+  const WINDOWS = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36";
+  const MAC = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15";
+  const IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15";
+
+  it.each([
+    ["Windows", WINDOWS, "", ["Windows"]],
+    ["a Mac", MAC, "", ["Mac"]],
+    ["an iPhone", IPHONE, "", ["Windows", "Mac"]],
+    ["an unknown browser", "", "", ["Windows", "Mac"]],
+    ["Windows asking for the Mac one", WINDOWS, "?os=mac", ["Mac"]],
+    ["a Mac asking for the Windows one", MAC, "?os=windows", ["Windows"]],
+    ["a system there is no installer for", WINDOWS, "?os=linux", ["Windows"]],
+  ])("offer the installer that fits %s", async (_, agent, query, offered) => {
+    await setSetting("latest_app", "1.2.3");
+    const page = await text(send("GET", `/download${query}`, { headers: { "User-Agent": agent } }));
+    expect([...page.matchAll(/Download for (\w+)/g)].map((match) => match[1])).toEqual(offered);
+  });
 });
 
 describe("All notes", () => {

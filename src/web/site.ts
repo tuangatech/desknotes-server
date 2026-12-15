@@ -91,24 +91,42 @@ const system = (name: string, file: string, steps: Html[]) => html`<div class="c
 <ol class="numbered">${steps.map((one) => html`<li>${one}</li>`)}</ol>
 </div>`;
 
+const INSTALLERS = {
+  windows: system("Windows", "Windows 10 and 11 · installer (.exe)", [
+    html`Open the downloaded file.`,
+    html`On “Windows protected your PC”, press <b>More info</b>.`,
+    html`Press <b>Run anyway</b>.`,
+  ]),
+  mac: system("Mac", "macOS · disk image (.dmg)", [
+    html`Drag DeskNotes to Applications and open it once. macOS refuses.`,
+    html`Open <b>System Settings → Privacy &amp; Security</b>.`,
+    html`Press <b>Open Anyway</b>.`,
+  ]),
+};
+
+/** The system to offer: the one asked for, else the browser's own. null when it cannot be told, as on a phone. */
+function systemOf(asked: string | undefined, userAgent: string): keyof typeof INSTALLERS | null {
+  if (asked === "windows" || asked === "mac") return asked;
+  if (userAgent.includes("Windows NT")) return "windows";
+  return userAgent.includes("Macintosh") ? "mac" : null;
+}
+
+/** One card and a way to the other, or both cards. */
+function installers(own: keyof typeof INSTALLERS | null): Html {
+  if (own === null) return html`<div class="grid two">${INSTALLERS.windows}${INSTALLERS.mac}</div>`;
+  const [other, name] = own === "windows" ? ["mac", "Mac"] : ["windows", "Windows"];
+  return html`<div class="one-system">${INSTALLERS[own]}
+<p><a class="more" href="/download?os=${other}">For ${name} instead →</a></p></div>`;
+}
+
 sitePages.get("/download", openToAll, async (c) => {
   const { latest_app } = await loadSettings(c.env.DB);
+  const own = systemOf(c.req.query("os"), c.req.header("User-Agent") ?? "");
   const body = latest_app
     ? html`<section class="wrap">
 <h1>Download DeskNotes</h1>
 <p class="soft">Version ${latest_app} · <a href="${RELEASES}/latest">What is new</a> · <a href="${RELEASES}">All versions on GitHub</a></p>
-<div class="grid two">
-${system("Windows", "Windows 10 and 11 · installer (.exe)", [
-  html`Open the downloaded file.`,
-  html`On “Windows protected your PC”, press <b>More info</b>.`,
-  html`Press <b>Run anyway</b>.`,
-])}
-${system("Mac", "macOS · disk image (.dmg)", [
-  html`Drag DeskNotes to Applications and open it once. macOS refuses.`,
-  html`Open <b>System Settings → Privacy &amp; Security</b>.`,
-  html`Press <b>Open Anyway</b>.`,
-])}
-</div>
+${installers(own)}
 <h2>Then connect it</h2>
 <ol class="grid two">${connectSteps.map(([title, text], at) => step(at + 1, title, text))}</ol>
 </section>`
@@ -117,7 +135,7 @@ ${system("Mac", "macOS · disk image (.dmg)", [
 <div class="tile paper-blue"><h3>The apps are not out yet</h3><p>The Windows and Mac apps are coming. Until then, your notes work right here in the browser.</p></div>
 <a class="button primary big wide" href="/notes">Open my notes</a>
 <p class="soft">On an iPhone there is nothing to install: add the web page to your home screen.</p>
-<p><a href="/guide#iphone">How to add it</a></p>
+<p><a class="more" href="/guide#iphone">How to add it →</a></p>
 </section>`;
   return sitePage(c, "Download", "/download", body);
 });
@@ -149,11 +167,11 @@ ${topic(
   "connect",
   html`<p>Each computer signs in with its own token.</p>
 <ol class="numbered">
-<li><b>Make a token.</b> Open <a href="/account">your account</a>, type a name such as “Work laptop”, press <b>Make a token</b>.</li>
-<li><b>Copy it.</b> It is shown once. If you lose it, revoke it and make another.</li>
-<li><b>Paste it into the app.</b> In <b>All notes</b>, open Settings, paste the token and press Connect.</li>
+<li><b class="step-title">Make a token</b> <span class="soft">Open <a href="/account">your account</a>, type a name such as “Work laptop”, press Make a token.</span></li>
+<li><b class="step-title">Copy it</b> <span class="soft">It is shown once. If you lose it, revoke it and make another.</span></li>
+<li><b class="step-title">Paste it into the app</b> <span class="soft">In All notes, open Settings, paste the token and press Connect.</span></li>
 </ol>
-<div class="tile paper-yellow"><p>A token can read and write your notes and Focus settings, and nothing else. It cannot open your account page or download your data.</p></div>`,
+<div class="tile paper-yellow"><h3>Good to know</h3><p>A token can read and write your notes and Focus settings, and nothing else. It cannot open your account page or download your data.</p></div>`,
 )}
 ${topic(
   "key",

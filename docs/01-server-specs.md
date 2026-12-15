@@ -1,6 +1,6 @@
 # DeskNotes Server: Spec
 
-**Status:** draft; the notes API and accounts are built, nothing is deployed · **Owner:** Tuan · **Last updated:** 2026-12-14
+**Status:** draft; built up to the admin pages and on staging, not in production · **Owner:** Tuan · **Last updated:** 2026-12-14
 
 This is the server for **DeskNotes Community**, a free, multi-user note service run by the author on Cloudflare. It has two repositories: this one for the server, private from version 1.0, and a public one for the desktop app (section 18).
 
@@ -378,7 +378,7 @@ The note pages look and work like the desktop app. Mockups: [All notes](mockups/
 | Page | Shows |
 |---|---|
 | `/` | The homepage (below). Signed in: redirects to `/notes` |
-| `/download` | Windows and Mac installers (latest release of the app's repository) with the version from `latest_app`, what the unsigned-app warnings look like and how to get past them. While `latest_app` is empty, it says instead that the apps are not out yet, and links to the notes |
+| `/download` | The installer for the visitor's system, Windows or Mac (latest release of the app's repository), told from the browser's `User-Agent`, with a link to the other one; both when it cannot be told. With it the version from `latest_app`, what the unsigned-app warnings look like and how to get past them. While `latest_app` is empty, it says instead that the apps are not out yet, and links to the notes |
 | `/guide` | How to start, using notes, using the phone, questions and fixes |
 | `/privacy`, `/terms` | Plain-language pages |
 | `/invite` | Accept an invitation (section 4.1) |
@@ -510,7 +510,7 @@ Requests, rows read and written, errors and CPU time are not shown here in versi
 
 ### 10.3 Settings
 
-Each shows its value, default and allowed range.
+Each shows its value, default and allowed range. **Save changes** and **Reset** act on every input, so they stand below both columns.
 
 | Group | Setting | Default |
 |---|---|---|

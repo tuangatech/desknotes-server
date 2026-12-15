@@ -322,9 +322,9 @@ describe("the account page", () => {
     await user.save("a", "x".repeat(3000));
     await user.save("a", "y");
     const page = await (await user.web("GET", "/account")).text();
-    expect(page).toContain("Notes: 2 of 7");
-    expect(page).toMatch(/Text of notes, deleted ones included: 1 KB of 2 MB/);
-    expect(page).toMatch(/Backups: 4 KB of 5 MB/);
+    expect(page).toMatch(/Notes<\/span> <span class="soft">2 of 7/);
+    expect(page).toMatch(/Text, deleted notes included<\/span> <span class="soft">1 KB of 2 MB/);
+    expect(page).toMatch(/Backups<\/span> <span class="soft">4 KB of 5 MB/);
   });
 
   it("escapes what it shows", async () => {

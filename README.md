@@ -2,7 +2,7 @@
 
 A free, invite-only note service that keeps a few small plain-text notes in step between a Windows or Mac app and a web page, including on a phone. It is built to run on Cloudflare's free plan.
 
-**Status:** the server is built up to step S4 and runs on a local server: the notes API, accounts, the website, the note and Focus pages and the admin pages. Nothing is deployed, the daily clean-up is not built, and the privacy and terms pages are drafts.
+**Status:** the server is built up to step S4 and runs on a local server: the notes API, accounts, the website, the note and Focus pages and the admin pages. It is deployed to staging, not to production. The daily clean-up is not built, and the privacy and terms pages are drafts.
 
 ## What it will do
 

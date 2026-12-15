@@ -44,6 +44,11 @@ const LOOK = { fine: "ok", warning: "warn", problem: "bad" } as const;
 const stat = (name: string, value: string | number, note: string) =>
   html`<div class="card stat"><span class="soft small">${name}</span><strong>${value}</strong><span class="soft small">${note}</span></div>`;
 
+const regions = new Intl.DisplayNames(["en"], { type: "region" });
+
+/** "US" as "United States". Cloudflare also sends codes that are no country, which stay as they are. */
+const countryName = (code: string): string => (/^[A-Z]{2}$/.test(code) ? (regions.of(code) ?? code) : code);
+
 export async function dashboardPage(c: Context<AppEnv>) {
   const data = await dashboard(c.env.DB);
   const { totals, states, systems, places, largest } = data;
@@ -59,7 +64,7 @@ export async function dashboardPage(c: Context<AppEnv>) {
     c,
     "Dashboard",
     "/admin",
-    html`<h1>Dashboard</h1>
+    html`<h1 class="sr">Dashboard</h1>
 <section class="card"><h2>Health</h2>
 <ul class="rows">${checks(data, new Date()).map(
       (check) => html`<li class="health">${badge(check.state, LOOK[check.state])}
@@ -77,7 +82,7 @@ ${stat("Storage used", size(totals.bytes), "notes and backups")}
 <div class="grid three top-aligned">
 <section class="card">${table(
       ["Country", "Region", "Accounts"],
-      places.map(({ country, region, n }) => [country ?? "Unknown", region ?? "", n]),
+      places.map(({ country, region, n }) => [country ? countryName(country) : "Unknown", region ?? "", n]),
       [2],
     )}</section>
 <section class="card">${table(

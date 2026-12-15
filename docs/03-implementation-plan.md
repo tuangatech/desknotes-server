@@ -1,6 +1,6 @@
 # DeskNotes Server: Implementation plan
 
-**Status:** phases A and B done, nothing deployed · **Owner:** Tuan · **Last updated:** 2026-12-14
+**Status:** phases A and B done; phase C built, on staging and checked by hand · **Owner:** Tuan · **Last updated:** 2026-12-14
 
 The steps to version 1.0 and after it, in order. What the server does is in the [spec](01-server-specs.md); how it is built is in the [design](02-design.md).
 
@@ -160,16 +160,16 @@ In order. Each part ends with its tests passing and a look in a browser, at desk
 
 *S3.6 On staging*
 
-- [ ] **You:** approve creating `desknotes-staging` and its secrets on Cloudflare.
-- [ ] Deploy to staging, and run the contract script against it.
-- [ ] Read the CPU time of a save, the list page and a note page: step S0 measured throw-away code.
-- [ ] **You:** check by hand on a desktop browser and an iPhone: Telex in a note and a Focus, ticking by tap, a clock across a locked screen, offline and back.
+- [x] **You:** approve creating `desknotes-staging` and its secrets on Cloudflare.
+- [x] Deploy to staging, and run the contract script against it.
+- [x] Read the CPU time of a save, the list page and a note page: step S0 measured throw-away code. Figures in [design 9.1](02-design.md#91-measured-in-step-s0).
+- [x] **You:** check by hand on a desktop browser and an iPhone: Telex in a note and a Focus, ticking by tap, a clock across a locked screen, offline and back.
 
 Not in S3: pages for backups and deleted notes, sharing clocks between devices, admin pages (S4), a service worker.
 
 Done when: the by-hand cases of [design 13](02-design.md#13-testing) pass, and the pages match the mockups.
 
-**Where S3 stands:** S3.1 to S3.5 are built and tested, and tried in a browser against a local server at 1100 and 320 px. Not tried yet: sound at zero, Telex, ticking by touch, a locked phone, offline and back, the pages of an iPhone. S3.6 waits for the owner's approval, so S3 is not done.
+**Where S3 stands:** built, tested, deployed to staging and measured. The check by hand passed on 2026-12-14, sound at zero included. The pages were then brought in line with the mockups, except the **Menu** button of the phone mockups; those changes are not on staging yet. Of [design 13](02-design.md#13-testing), accepting an invitation on an iPhone is not confirmed.
 
 **S4: admin pages**
 
@@ -197,7 +197,7 @@ In order, after S3.
 
 Done when: an admin can invite and suspend an account, a changed interval is in the next reply's `X-Poll-Seconds`, and no admin page shows note text or a title.
 
-**Where S4 stands:** built and tested on a local server. Not deployed. The last daily job reads "not run yet" until step S5.
+**Where S4 stands:** built, tested on a local server, on staging, and its pages checked by hand on 2026-12-14. The last daily job reads "not run yet" until step S5.
 
 ## 5. Phase D: release
 

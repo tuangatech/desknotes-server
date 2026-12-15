@@ -46,33 +46,30 @@ function card(note: Listed, unsent: string | undefined): HTMLElement {
   const link = make("a", "");
   link.href = `/notes/${note.uid}${note.version === 0 && note.kind === "focus" ? "?kind=focus" : ""}`;
   const title = make("span", "title");
+  const meta = make("span", "meta");
+  meta.append(unsent === undefined ? when(note.updated_at) : make("span", "badge warn", "Not saved"));
 
   if (note.kind === "focus") {
     const text = unsent ?? data.texts[note.uid] ?? "";
     const { title: task, done, of } = focusCard(text, readClocks(account)[note.uid] ?? []);
     title.textContent = task;
-    link.append(title);
     if (of > 0) {
-      const bar = make("progress", "");
-      bar.max = of;
-      bar.value = done;
-      bar.setAttribute("aria-label", `${done} of ${of} done`);
-      link.append(make("span", "bar", bar, make("span", "soft", `${done} of ${of}`)));
+      // A dash for each task, filled for those done.
+      const dashes = make("b", "");
+      for (let i = 0; i < of; i++) dashes.append(make("i", i < done ? "on" : ""));
+      dashes.setAttribute("aria-hidden", "true");
+      meta.append(make("span", "done-of", dashes, `${done} of ${of}`));
     }
+    meta.append(make("span", "sr", "Focus"));
   } else {
     title.textContent = (unsent === undefined ? note.title : titleOf(unsent)) || "New note";
-    link.append(title);
   }
+  if (note.uid === "main") meta.append(make("span", "tag", "Main"));
+  link.append(title, meta);
 
-  const meta = make("span", "meta soft");
-  if (note.uid === "main") meta.append(make("span", "badge", "Main"));
-  if (note.kind === "focus") meta.append(make("span", "badge", "Focus"));
-  if (unsent !== undefined) meta.append(make("span", "badge warn", "Not saved"));
-  else meta.append(when(note.updated_at));
-  link.append(meta);
-
-  const item = make("li", "card note-card", link);
+  const item = make("li", "note-card", link);
   item.dataset["color"] = note.color ?? "blue";
+  item.dataset["kind"] = note.kind;
   return item;
 }
 

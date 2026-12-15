@@ -46,21 +46,23 @@ notePages.get("/", signedIn("active"), async (c) => {
   return page(
     c,
     "Notes",
-    html`<header class="list-head">
+    html`<div class="list">
+<header class="list-head">
 <h1>Notes</h1>
 <details id="new" class="drop">
 <summary class="button">${icon("plus")} New</summary>
 <div class="menu">
-<a href="/notes/new">${icon("note")} New note</a>
-<a href="/notes/new?kind=focus">${icon("play")} New focus</a>
+<a href="/notes/new"><span class="chip">${icon("note")}</span> New note</a>
+<a href="/notes/new?kind=focus"><span class="chip focus">${icon("play")}</span> New focus</a>
 </div>
 </details>
 <a class="button icon" href="/account" title="Account" aria-label="Account">${icon("person")}</a>
 </header>
-${connected ? "" : getStarted}
 <ul id="cards" class="cards"></ul>
+${connected ? "" : getStarted}
 <p id="count" class="soft count"></p>
-<noscript><p class="error">The notes need JavaScript.</p></noscript>`,
+<noscript><p class="error">The notes need JavaScript.</p></noscript>
+</div>`,
     {
       nav: "none",
       app: "list",
@@ -140,7 +142,8 @@ notePages.get("/:uid", signedIn("active"), async (c) => {
   const content = note && !note.deleted ? await note.content() : "";
   const nonce = crypto.getRandomValues(new Uint8Array(16)).toBase64();
   c.set("styleNonce", nonce);
-  return page(c, titleOf(content) || (kind === "focus" ? "Focus" : "Note"), noteFrame(uid === "main"), {
+  const title = kind === "focus" ? titleOf(content).replace(/^\[[ x]\]\s*/i, "") : titleOf(content);
+  return page(c, title || (kind === "focus" ? "Focus" : "Note"), noteFrame(uid === "main"), {
     nav: "none",
     layout: "paper",
     color,

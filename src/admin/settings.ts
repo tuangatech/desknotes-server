@@ -86,7 +86,7 @@ async function settingsPage(c: Context<AppEnv>, typed: Record<string, string> | 
     c,
     "Settings",
     "/admin/settings",
-    html`<h1>Settings</h1>
+    html`<h1 class="sr">Settings</h1>
 ${errors.length > 0 ? html`<p class="error" role="alert">Nothing was saved. Not allowed: ${errors.join(", ")}.</p>` : ""}
 <form method="post" action="/admin/settings" class="settings">
 <div>${LEFT.map(group)}</div>
@@ -96,8 +96,8 @@ ${errors.length > 0 ? html`<p class="error" role="alert">Nothing was saved. Not 
 <p>Requests a day: about <strong id="estimate">${estimate}</strong> of 100 000</p>
 <progress id="estimate-bar" max="100000" value="${Math.min(estimate, 100_000)}"></progress>
 <p class="soft small">Lowering a limit never cuts a note or deletes a live one. A change takes up to a minute to apply.</p>
-<div class="actions"><button class="primary">Save changes</button><button type="reset">Reset</button></div>
 </section></div>
+<div class="actions whole"><button class="primary">Save changes</button><button type="reset">Reset</button></div>
 </form>`,
     computers,
     errors.length > 0 ? 422 : 200,
