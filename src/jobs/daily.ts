@@ -38,7 +38,8 @@ export async function runDaily(
     rows = ROWS_PER_STATEMENT,
     cipher,
     keyRows,
-  }: { rounds?: number; rows?: number; cipher?: NoteCipher; keyRows?: number } = {},
+    keyChars,
+  }: { rounds?: number; rows?: number; cipher?: NoteCipher; keyRows?: number; keyChars?: number } = {},
 ): Promise<DailyResult> {
   const { deleted_days } = await loadSettings(db);
   const removed = Object.fromEntries(STEPS.map(({ name }) => [name, 0]));
@@ -59,7 +60,7 @@ export async function runDaily(
   let failure: unknown;
   if (cipher) {
     try {
-      const result = await reencrypt(db, cipher, keyRows);
+      const result = await reencrypt(db, cipher, keyRows, keyChars);
       // Nothing is printed while only key 1 exists.
       if (cipher.newestKey() > 1) reencrypted = result;
     } catch (error) {

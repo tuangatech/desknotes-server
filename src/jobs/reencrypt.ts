@@ -9,6 +9,11 @@ import { prefixesOf, type NoteCipher } from "../db/crypto";
 
 /** Rows in one run: their text is decrypted in the Worker, so the free plan's CPU time bounds it (design 12.1). */
 export const REENCRYPT_ROWS = 20;
+/**
+ * Stored characters (text and title) in one run. On staging a run with four backups of a 19 000-character note
+ * took 17 ms of CPU, and 20 small rows 8 ms, so big rows are what costs. A run always takes at least one row.
+ */
+export const REENCRYPT_CHARS = 40_000;
 
 export interface ReencryptResult {
   /** Rows now under the newest key. */
@@ -57,7 +62,12 @@ export async function countOlder(db: D1Database, newest: number): Promise<number
  * next run. A row that cannot be decrypted (its key is gone) is left too, and makes the run fail at
  * the end, after the others were written, so the owner sees it.
  */
-export async function reencrypt(db: D1Database, cipher: NoteCipher, rows = REENCRYPT_ROWS): Promise<ReencryptResult> {
+export async function reencrypt(
+  db: D1Database,
+  cipher: NoteCipher,
+  rows = REENCRYPT_ROWS,
+  chars = REENCRYPT_CHARS,
+): Promise<ReencryptResult> {
   const newest = cipher.newestKey();
   // Key 1 is the first: nothing can be under an older one.
   if (newest === 1) return { done: 0, left: 0 };
@@ -84,7 +94,16 @@ export async function reencrypt(db: D1Database, cipher: NoteCipher, rows = REENC
       unreadable++;
     }
   };
+  // Rows are taken in order until the run's share of text is used; the rest wait for the next run.
+  let used = 0;
+  const fits = (row: Row) => {
+    const size = row.content.length + row.title.length;
+    if (used > 0 && used + size > chars) return false;
+    used += size;
+    return true;
+  };
   for (const row of notes.results) {
+    if (!fits(row)) break;
     await attempt(row, ([oldText, text], [oldTitle, title]) =>
       db
         .prepare(
@@ -95,6 +114,7 @@ export async function reencrypt(db: D1Database, cipher: NoteCipher, rows = REENC
     );
   }
   for (const row of backups.results) {
+    if (!fits(row)) break;
     await attempt(row, ([oldText, text], [oldTitle, title]) =>
       db
         .prepare("UPDATE backups SET content = ?2, title = ?3 WHERE id = ?1 AND content = ?4 AND title = ?5")

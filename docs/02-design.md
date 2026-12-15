@@ -752,9 +752,18 @@ All of it is SQL, so that it fits the CPU limit. In this order, each in bounded 
 - It writes one log line with counts, and no id, address or text.
 - The 3 × `max_notes` limit of 6.1 clears only when the job removes deleted notes, so a user at that count waits at most `deleted_days` days.
 
-**Re-encrypting** (8.5) is the last part of the same run (`src/jobs/reencrypt.ts`), after the deletions so that a key problem cannot hold them back. It does nothing, and costs no query, while only `NOTE_KEY_1` is set. Otherwise it takes up to `REENCRYPT_ROWS` rows (20) that are not under the highest key, notes first, then backups. Which rows is told by the first two characters of the stored text: they hold the key number and 4 bits of the IV, so each key has 16 possible prefixes (`prefixesOf`), and SQL needs no decoding. Each row is decrypted and encrypted again in the Worker, and written back with `WHERE content = <what was read>`, so a save that landed meanwhile wins and the row waits for the next run; the version and `updated_at` stay as they were. A row that cannot be decrypted (its key is gone) is left as it is, the others are written, and the run then fails, so it shows as a failed run. This is the one step that holds note text in memory; it logs only `{done, left}`.
+**Re-encrypting** (8.5) is the last part of the same run (`src/jobs/reencrypt.ts`), after the deletions so that a key problem cannot hold them back. It does nothing, and costs no query, while only `NOTE_KEY_1` is set. Otherwise it takes up to `REENCRYPT_ROWS` rows (20) that are not under the highest key, notes first, then backups, and stops earlier once `REENCRYPT_CHARS` (40 000 stored characters) are used, always taking at least one row. **Measured on staging on 2026-12-15:** runs of 20 rows took 17 ms of CPU (four of them were backups of a 19 000-character note), 8 ms and 4 ms against the free plan's 10, which is why the size cap was added; wall time 150 to 200 ms. Which rows is told by the first two characters of the stored text: they hold the key number and 4 bits of the IV, so each key has 16 possible prefixes (`prefixesOf`), and SQL needs no decoding. Each row is decrypted and encrypted again in the Worker, and written back with `WHERE content = <what was read>`, so a save that landed meanwhile wins and the row waits for the next run; the version and `updated_at` stay as they were. A row that cannot be decrypted (its key is gone) is left as it is, the others are written, and the run then fails, so it shows as a failed run. This is the one step that holds note text in memory; it logs only `{done, left}`.
 
-The run reports `reencrypted: {done, left}` in its log line while a second key is set. The owner repeats the job (below) until `left` is 0, and only then removes the old secret.
+The run reports `reencrypted: {done, left}` in its log line while a second key is set. 
+
+**Rotating the key**, as tried on staging on 2026-12-15 (3 runs moved about 40 rows):
+
+1. Put the new key in the password manager, then `wrangler secret put NOTE_KEY_2` (a 32-byte base64url value, piped in so that it is never shown). Saves use it at once.
+2. A night's run moves only a few rows. To finish sooner, temporarily set `crons` to `*/5 * * * *` in `wrangler.local.jsonc` (staging) or the production config and deploy; a change takes up to 15 minutes to reach Cloudflare's scheduler. Watch `wrangler tail`: the log line shows `reencrypted: {done, left}`.
+3. When `left` is 0, set the schedule back to `0 3 * * *` and deploy.
+4. Read a few notes. Then `wrangler secret delete NOTE_KEY_1`. Keep the old key in the password manager while Time Travel (7 days) or an older weekly copy (12.5) can still bring back rows under it.
+
+If a row cannot be read, the run fails and the log says how many: do not remove the old key until that is explained.
 
 ### 12.2 Restore
 

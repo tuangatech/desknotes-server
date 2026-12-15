@@ -230,9 +230,9 @@ Why it is part of how the service works, not only clean-up: the note limit count
 *S5.2 Re-encrypting with a new key* ([design 8.5](02-design.md#85-encryption-of-note-text))
 
 - [x] `NOTE_KEY_2` is read when set; saves use the highest number. A step of the daily job, only while a row is not under the highest key: rows are picked by the key byte at the start of the stored text, decrypted and encrypted again, and written back only if the row has not changed (no new version, no new `updated_at`). Notes and backups. Built in `src/jobs/reencrypt.ts`, called at the end of `runDaily` ([design 12.1](02-design.md#121-daily-job)); 20 rows a run (`REENCRYPT_ROWS`).
-- [ ] **Open:** how many rows fit in one run's CPU. Measure on staging. If it is a handful a night, the step runs from a temporary extra cron (every few minutes) or from a button on the admin settings page, until none are left.
-- [x] Tests (`tests/rotation.test.ts`, 10 cases): the prefix of every key number, two keys side by side, one run, a row changed while it runs is left for the next, a row that cannot be read fails the run after the others are written, nothing happens with one key.
-- [ ] Try the whole rotation once on staging: add the key, run, remove the old key, read every note.
+- [x] **Open, answered:** how many rows fit in one run's CPU. Measured on staging. A run moves about 20 small rows or 40 000 characters, so a rotation runs from a temporary extra cron (every 5 minutes) until none are left; no admin button was needed.
+- [x] Tests (`tests/rotation.test.ts`, 11 cases): the prefix of every key number, two keys side by side, one run, a row changed while it runs is left for the next, a row that cannot be read fails the run after the others are written, nothing happens with one key.
+- [x] Tried the whole rotation on staging on 2026-12-15: `NOTE_KEY_2` added, a temporary `*/5` schedule, 3 runs (20, 20 and 1 rows; left 21, 1, 0; CPU 17, 8 and 4 ms), the schedule put back, `NOTE_KEY_1` deleted, then all 6 notes read back and a save worked with key 2 alone. The 17 ms led to `REENCRYPT_CHARS`. The steps are in [design 8.5](02-design.md#85-encryption-of-note-text).
 
 *S5.3 A copy outside Cloudflare* ([design 12.5](02-design.md#125-a-copy-outside-cloudflare))
 

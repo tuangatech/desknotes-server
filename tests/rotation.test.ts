@@ -97,6 +97,21 @@ describe("moving to the newest key", () => {
     expect(await reencrypt(env.DB, both(), 2)).toEqual({ done: 1, left: 0 });
   });
 
+  it("stops at the run's share of text, but always takes one row", async () => {
+    const user = await newAccount();
+    for (const uid of ["a", "b", "c"]) await user.save(uid, `${uid} `.repeat(300));
+    const [first, second, third] = [
+      await reencrypt(env.DB, both(), 20, 1),
+      await reencrypt(env.DB, both(), 20, 1),
+      await reencrypt(env.DB, both(), 20, 1),
+    ];
+    expect([first, second, third]).toEqual([
+      { done: 1, left: 2 },
+      { done: 1, left: 1 },
+      { done: 1, left: 0 },
+    ]);
+  });
+
   it("leaves a row that changed while the run was working, and moves it in the next", async () => {
     const user = await newAccount();
     await user.save("a", "first");
