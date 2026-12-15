@@ -21,7 +21,8 @@ async function snapshot(user: User) {
   );
   // Not when and where it was last seen: that is written by the account's own requests.
   const account = await env.DB.prepare(
-    `SELECT writes_today, key_hash, status, session_version, suspended_at, delete_after, deleted_by
+    `SELECT writes_today, key_hash, status, session_version, suspended_at, delete_after, deleted_by,
+            focus_minutes, focus_tasks, focus_chars
        FROM accounts WHERE id = ?1`,
   )
     .bind(user.id)
@@ -44,11 +45,37 @@ async function twoAccounts() {
   return { alice, bob };
 }
 
+/** A public page shows a signed-in user nothing of another account. */
+const publicPage = (path: string) => async (alice: User, bob: User) => {
+  const reply = await bob.web("GET", path);
+  expect(reply.status).toBe(200);
+  const page = await reply.text();
+  expect(page).not.toContain(alice.email);
+  expect(page).not.toContain(alice.id);
+};
+
+/** A user who is not an admin gets the reply of a path that does not exist. */
+const noAdmin = (method: "GET" | "POST", path: (id: string) => string) => async (alice: User, bob: User) => {
+  const form = { email: alice.email, max_notes: "1" };
+  const reply = await bob.web(method, path(alice.id), method === "POST" ? { form } : {});
+  const unknown = await bob.web(method, "/admin-that-is-not-there");
+  expect(reply.status).toBe(404);
+  expect(await reply.text()).toBe(await unknown.text());
+  expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM admin_log").first<number>("n")).toBe(0);
+  expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM settings").first<number>("n")).toBe(0);
+};
+
 /** One case for each route. A route without one fails the test below. */
 const CASES: Record<string, (alice: User, bob: User) => Promise<void>> = {
   async "GET /health"(_, bob) {
     const reply = await bob.call("GET", "/health");
     expect(await reply.json()).toEqual({ ok: true });
+  },
+
+  async "PUT /api/v1/focus"(alice, bob) {
+    const settings = { minutes: 10, tasks: 5, chars: 40 };
+    const reply = await bob.call("PUT", "/api/v1/focus", { json: { ...settings, account_id: alice.id } });
+    expect(await reply.json()).toEqual(settings);
   },
 
   async "GET /api/v1/notes"(_, bob) {
@@ -102,7 +129,7 @@ const CASES: Record<string, (alice: User, bob: User) => Promise<void>> = {
 
   async "GET /signin"(_, bob) {
     const reply = await bob.web("GET", "/signin");
-    expect(reply.headers.get("Location")).toBe("/account");
+    expect(reply.headers.get("Location")).toBe("/notes");
   },
 
   async "POST /signin"(alice, bob) {
@@ -113,6 +140,52 @@ const CASES: Record<string, (alice: User, bob: User) => Promise<void>> = {
     expect(page).toContain(bob.email);
     expect(page).not.toContain(alice.email);
   },
+
+  async "GET /"(_, bob) {
+    expect((await bob.web("GET", "/")).headers.get("Location")).toBe("/notes");
+  },
+
+  "GET /download": publicPage("/download"),
+  "GET /guide": publicPage("/guide"),
+  "GET /privacy": publicPage("/privacy"),
+  "GET /terms": publicPage("/terms"),
+
+  async "GET /notes"(alice, bob) {
+    const page = await (await bob.web("GET", `/notes?account=${alice.id}`)).text();
+    expect(page).toContain(bob.id);
+    for (const hers of [alice.id, alice.email, SECRET, "shared", "alice-computer"]) expect(page).not.toContain(hers);
+  },
+
+  async "GET /notes/new"(_, bob) {
+    expect((await bob.web("GET", "/notes/new")).headers.get("Location")).toMatch(/^\/notes\/[a-f0-9-]{36}$/);
+  },
+
+  async "GET /notes/:uid"(alice, bob) {
+    for (const uid of ["shared", "gone", "main"]) {
+      const page = await (await bob.web("GET", `/notes/${uid}?account=${alice.id}`)).text();
+      expect(page).toContain(bob.id);
+      expect(page).not.toContain(SECRET);
+      expect(page).not.toContain(alice.id);
+    }
+  },
+
+  async "POST /account/focus"(alice, bob) {
+    const form = { minutes: "10", tasks: "5", chars: "40", account: alice.id };
+    expect((await bob.web("POST", "/account/focus", { form })).status).toBe(303);
+  },
+
+  "GET /admin": noAdmin("GET", () => "/admin"),
+  "GET /admin/accounts": noAdmin("GET", () => "/admin/accounts"),
+  "POST /admin/accounts/invite": noAdmin("POST", () => "/admin/accounts/invite"),
+  "GET /admin/accounts/:id": noAdmin("GET", (id) => `/admin/accounts/${id}`),
+  "POST /admin/accounts/:id/link": noAdmin("POST", (id) => `/admin/accounts/${id}/link`),
+  "POST /admin/accounts/:id/suspend": noAdmin("POST", (id) => `/admin/accounts/${id}/suspend`),
+  "POST /admin/accounts/:id/reactivate": noAdmin("POST", (id) => `/admin/accounts/${id}/reactivate`),
+  "POST /admin/accounts/:id/revoke": noAdmin("POST", (id) => `/admin/accounts/${id}/revoke`),
+  "POST /admin/accounts/:id/delete": noAdmin("POST", (id) => `/admin/accounts/${id}/delete`),
+  "GET /admin/settings": noAdmin("GET", () => "/admin/settings"),
+  "POST /admin/settings": noAdmin("POST", () => "/admin/settings"),
+  "GET /admin/log": noAdmin("GET", () => "/admin/log"),
 
   async "POST /logout"(alice, bob) {
     expect((await bob.web("POST", "/logout")).status).toBe(303);

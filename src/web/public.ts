@@ -1,7 +1,6 @@
-// src/web/public.ts
 // Accepting an invitation, signing in and signing out (spec 4.1 and 9.1).
 
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import { html } from "hono/html";
 import { CLEARED_COOKIE, sessionCookie } from "../auth/session";
 import { accountKeyFrom, hashSecret, inviteCodeFrom, newAccountKey } from "../auth/token";
@@ -13,32 +12,42 @@ import { formOf, openToAll } from "./guard";
 import { message, page, redirect } from "./page";
 
 /** The page that shows a new account key, once. */
-export function keyPage(key: string, cookie: string) {
+export function keyPage(c: Context<AppEnv>, key: string, cookie: string, next: [string, string]) {
   return page(
+    c,
     "Your account key",
-    html`<p>Save it in a password manager now. It is shown this once, and it is how you sign in.</p>
-<p class="secret"><code>${key}</code></p>
-<p><a href="/account">Continue to your account</a></p>`,
-    { cookie },
+    html`<section class="narrow card">
+<h1>Save your account key</h1>
+<p class="soft">It is how you sign in, and it is shown only now.</p>
+<p class="secret"><code id="secret">${key}</code></p>
+<button type="button" class="primary wide" data-copy="secret" hidden>Copy key</button>
+<p class="soft small">Save it in a password manager before you go on.</p>
+<a class="button wide" href="${next[0]}">${next[1]}</a>
+</section>`,
+    { cookie, app: "account" },
   );
 }
 
 /** The sign-in form. */
-function signInPage(error?: string, status = 200) {
+function signInPage(c: Context<AppEnv>, error?: string, status = 200) {
   return page(
+    c,
     "Sign in",
-    html`${error ? html`<p class="error" role="alert">${error}</p>` : ""}
+    html`<section class="narrow card">
+<h1>Sign in</h1>
+${error ? html`<p class="error" role="alert">${error}</p>` : ""}
 <form method="post" action="/signin">
-<label>Account key <input type="password" name="key" autocomplete="current-password" required></label>
-<button>Sign in</button>
+<label>Account key <input type="password" name="key" autocomplete="current-password" placeholder="Paste your key" required></label>
+<button class="primary wide">Sign in</button>
 </form>
-<p>Accounts are by invitation. Lost your key? Ask the person who invited you for a new link.</p>`,
+<p class="soft small">Accounts are by invitation. Lost your key? Ask the person who invited you for a new link.</p>
+</section>`,
     { status },
   );
 }
 
-const usedUp = () =>
-  message("This link does not work", "It has been used, replaced or has expired. Ask for a new one.", 400, [
+const usedUp = (c: Context<AppEnv>) =>
+  message(c, "This link does not work", "It has been used, replaced or has expired. Ask for a new one.", 400, [
     "/signin",
     "Sign in",
   ]);
@@ -46,37 +55,43 @@ const usedUp = () =>
 export const publicPages = new Hono<AppEnv>();
 
 // The code is after the "#", which the browser does not send: the script puts it in the form.
-publicPages.get("/invite", openToAll, () =>
+publicPages.get("/invite", openToAll, (c) =>
   page(
+    c,
     "Accept your invitation",
-    html`<p>Accepting gives you an account key for signing in here. Save it: it is shown once.</p>
-<p>Pressing Accept means that you accept the Terms and the Privacy Policy.</p>
+    html`<section class="narrow card">
+<h1>You are invited</h1>
+<p>Accepting gives you an account key for signing in here. It is shown once, so have your password manager ready.</p>
+<p class="soft small">By pressing Accept you agree to the <a href="/terms" target="_blank">Terms</a> and the
+<a href="/privacy" target="_blank">Privacy Policy</a>.</p>
 <form method="post" action="/invite">
 <input type="hidden" name="code">
-<button disabled>Accept</button>
+<button class="primary wide big" disabled>Accept</button>
 </form>
 <p class="error" role="alert" hidden>This address has no invitation code. Open the whole link you were sent.</p>
-<noscript><p class="error">This page needs JavaScript.</p></noscript>`,
+<noscript><p class="error">This page needs JavaScript.</p></noscript>
+</section>`,
     { script: "/invite.js" },
   ),
 );
 
 publicPages.post("/invite", openToAll, async (c) => {
   const code = inviteCodeFrom((await formOf(c)).get("code") ?? "");
-  if (!code) return usedUp();
+  if (!code) return usedUp(c);
   const key = newAccountKey();
   const account = await acceptInvite(c.env.DB, await hashSecret(code), await hashSecret(key));
-  if (!account) return usedUp();
-  return keyPage(key, await sessionCookie(c.env.SESSION_SECRET, account.id, account.session_version));
+  if (!account) return usedUp(c);
+  const cookie = await sessionCookie(c.env.SESSION_SECRET, account.id, account.session_version);
+  return keyPage(c, key, cookie, ["/notes", "I saved it, continue"]);
 });
 
-publicPages.get("/signin", openToAll, async (c) => ((await sessionOf(c)) ? redirect("/account") : signInPage()));
+publicPages.get("/signin", openToAll, async (c) => ((await sessionOf(c)) ? redirect("/notes") : signInPage(c)));
 
 publicPages.post("/signin", openToAll, async (c) => {
   const key = accountKeyFrom((await formOf(c)).get("key") ?? "");
   const account = key ? await findKey(c.env.DB, await hashSecret(key)) : null;
-  if (!account) return signInPage("That key was not accepted.", 401);
-  return redirect("/account", await sessionCookie(c.env.SESSION_SECRET, account.id, account.session_version));
+  if (!account) return signInPage(c, "That key was not accepted.", 401);
+  return redirect("/notes", await sessionCookie(c.env.SESSION_SECRET, account.id, account.session_version));
 });
 
 publicPages.post("/logout", openToAll, () => redirect("/signin", CLEARED_COOKIE));

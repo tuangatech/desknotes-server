@@ -12,16 +12,18 @@ import { sameOrigin } from "../http/origin";
 import { sessionOf, withSession } from "../http/session";
 import { message, redirect } from "./page";
 
-const tooMany = () => message("Slow down", "Too many requests. Wait a minute and try again.", 429, ["/signin", "Sign in"]);
-const wrongOrigin = () => message("Not accepted", "That form did not come from this site. Open the page again.", 403);
+const tooMany = (c: Context<AppEnv>) => () =>
+  message(c, "Slow down", "Too many requests. Wait a minute and try again.", 429, ["/signin", "Sign in"]);
+const wrongOrigin = (c: Context<AppEnv>) =>
+  message(c, "Not accepted", "That form did not come from this site. Open the page again.", 403);
 
-const changes = (method: string) => method !== "GET" && method !== "HEAD";
+export const changes = (method: string) => method !== "GET" && method !== "HEAD";
 
 /** For the pages open to everyone: limited by IP address, forms from this site only. */
 export const openToAll = createMiddleware<AppEnv>(async (c, next) => {
-  const limited = await overLimit(c, addressKey(c), tooMany);
+  const limited = await overLimit(c, addressKey(c), tooMany(c));
   if (limited) return limited;
-  if (changes(c.req.method) && !sameOrigin(c)) return wrongOrigin();
+  if (changes(c.req.method) && !sameOrigin(c)) return wrongOrigin(c);
   await next();
 });
 
@@ -29,13 +31,15 @@ export const openToAll = createMiddleware<AppEnv>(async (c, next) => {
 export const signedIn = (...allowed: Status[]) =>
   createMiddleware<AppEnv>(async (c, next) => {
     const signed = await sessionOf(c);
-    if (!signed) return (await overLimit(c, addressKey(c), tooMany)) ?? redirect("/signin");
-    const limited = await overLimit(c, `account:${signed.owner.id}`, tooMany);
+    if (!signed) return (await overLimit(c, addressKey(c), tooMany(c))) ?? redirect("/signin");
+    const limited = await overLimit(c, `account:${signed.owner.id}`, tooMany(c));
     if (limited) return limited;
     if (!allowed.includes(signed.owner.status)) {
-      return message("Not available", `This cannot be done while your account is ${signed.owner.status}.`, 403);
+      // A page leads to the account page, which says why; a form is refused.
+      if (!changes(c.req.method)) return redirect("/account");
+      return message(c, "Not available", `This cannot be done while your account is ${signed.owner.status}.`, 403);
     }
-    if (changes(c.req.method) && !sameOrigin(c)) return wrongOrigin();
+    if (changes(c.req.method) && !sameOrigin(c)) return wrongOrigin(c);
     await withSession(c, signed, next);
   });
 

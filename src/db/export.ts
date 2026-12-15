@@ -3,6 +3,8 @@
 // backup. Never a hash. In small pieces, to stay within the CPU limit.
 
 import type { AccountId } from "../auth/account-id";
+import { focusFrom } from "../notes/focus";
+import { focusRow, type FocusRow } from "./focus";
 import type { Kind, Store } from "./notes";
 
 /** Backups in one reply. */
@@ -34,7 +36,7 @@ const NOTE_FIELDS = "uid, kind, color, version, device, chars, created_at, updat
 
 /** The account, its computers, and every note without its text. */
 export async function exportOverview(account: AccountId, db: D1Database) {
-  const [own, computers, notes] = await db.batch([
+  const [own, computers, notes, focus] = await db.batch([
     db
       .prepare(
         `SELECT id, email, status, created_at, terms_accepted_at, last_seen_at, key_replaced_at,
@@ -55,9 +57,13 @@ export async function exportOverview(account: AccountId, db: D1Database) {
            FROM notes WHERE account_id = ?1 ORDER BY created_at, uid`,
       )
       .bind(account),
+    focusRow(db, account),
   ]);
   return {
-    account: own!.results[0] as Record<string, string | null>,
+    account: {
+      ...(own!.results[0] as Record<string, string | null>),
+      focus: focusFrom((focus!.results[0] as FocusRow | undefined) ?? {}),
+    },
     computers: computers!.results,
     notes: notes!.results as (ExportedNote & { backups: number })[],
   };

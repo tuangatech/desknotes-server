@@ -9,17 +9,19 @@
   "workers_dev": true,
   "preview_urls": false,
   "assets": { "directory": "./public" },
+  // Bundles the browser code of client/ into public/app before dev and deploy.
+  "build": { "command": "node scripts/build.mjs", "watch_dir": "client" },
   // Automatic invocation logs would record IP addresses.
   "observability": { "enabled": true, "logs": { "invocation_logs": false } },
   "d1_databases": [{ "binding": "DB", "database_name": "desknotes", "database_id": "local" }],
   // Names the secrets for the types and for deploy. Locally they come from .dev.vars.
-  "secrets": { "required": ["SESSION_SECRET", "NOTE_KEY_1"] },
+  "secrets": { "required": ["SESSION_SECRET", "NOTE_KEY_1", "ADMIN_EMAILS"] },
   "ratelimits": [{ "name": "LIMIT", "namespace_id": "1001", "simple": { "limit": 120, "period": 60 } }],
   "env": {
     "staging": {
       "workers_dev": true,
       "d1_databases": [{ "binding": "DB", "database_name": "desknotes-staging", "database_id": "local-staging" }],
-      "secrets": { "required": ["SESSION_SECRET", "NOTE_KEY_1"] },
+      "secrets": { "required": ["SESSION_SECRET", "NOTE_KEY_1", "ADMIN_EMAILS"] },
       "ratelimits": [{ "name": "LIMIT", "namespace_id": "1002", "simple": { "limit": 120, "period": 60 } }]
     }
   }

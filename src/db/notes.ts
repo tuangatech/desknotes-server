@@ -3,7 +3,9 @@
 // first, and every statement names it.
 
 import type { AccountId } from "../auth/account-id";
+import { focusFrom, type FocusSettings } from "../notes/focus";
 import type { NoteCipher } from "./crypto";
+import { focusRow, type FocusRow } from "./focus";
 import { presenceRows, type PresenceRow } from "./presence";
 import { countWriteIfLive, writesToday } from "./writes";
 
@@ -29,17 +31,18 @@ export interface ReadNote {
   updated_at: string;
   device: string | null;
   kind: Kind;
+  color: string | null;
   deleted: boolean;
   /** Decrypts the text: not done for a reply that does not carry it. */
   content(): Promise<string>;
 }
 
-/** The notes that are not deleted, newest change first, and who is in use. */
+/** The notes that are not deleted, newest change first, the Focus settings, and who is in use. */
 export async function listNotes(
   account: AccountId,
   { db, cipher }: Store,
-): Promise<{ notes: ListedNote[]; presence: PresenceRow[] }> {
-  const [notes, presence] = await db.batch([
+): Promise<{ notes: ListedNote[]; focus: FocusSettings; presence: PresenceRow[] }> {
+  const [notes, presence, focus] = await db.batch([
     db
       .prepare(
         `SELECT uid, title, version, updated_at, device, color, kind FROM notes
@@ -48,12 +51,14 @@ export async function listNotes(
       )
       .bind(account),
     presenceRows(db, account),
+    focusRow(db, account),
   ]);
   const rows = notes!.results as ListedNote[];
   return {
     notes: await Promise.all(
       rows.map(async (row) => ({ ...row, title: await cipher.decrypt(account, row.uid, "title", row.title) })),
     ),
+    focus: focusFrom((focus!.results[0] as FocusRow | undefined) ?? {}),
     presence: presence!.results as PresenceRow[],
   };
 }
@@ -67,14 +72,22 @@ export async function readNote(
   const [note, presence] = await db.batch([
     db
       .prepare(
-        `SELECT content, version, updated_at, device, kind, deleted_at FROM notes
+        `SELECT content, version, updated_at, device, kind, color, deleted_at FROM notes
           WHERE account_id = ?1 AND uid = ?2`,
       )
       .bind(account, uid),
     presenceRows(db, account),
   ]);
   const row = note!.results[0] as
-    | { content: string; version: number; updated_at: string; device: string | null; kind: Kind; deleted_at: string | null }
+    | {
+        content: string;
+        version: number;
+        updated_at: string;
+        device: string | null;
+        kind: Kind;
+        color: string | null;
+        deleted_at: string | null;
+      }
     | undefined;
   return {
     note: row
@@ -83,6 +96,7 @@ export async function readNote(
           updated_at: row.updated_at,
           device: row.device,
           kind: row.kind,
+          color: row.color,
           deleted: row.deleted_at !== null,
           content: () => cipher.decrypt(account, uid, "text", row.content),
         }
@@ -137,4 +151,15 @@ export async function deleteNote(
       .bind(account, uid),
   ]);
   return "ok";
+}
+
+/** The text of every Focus that is not deleted, by uid: the list page draws its cards from it. */
+export async function focusTexts(account: AccountId, { db, cipher }: Store): Promise<Record<string, string>> {
+  const { results } = await db
+    .prepare("SELECT uid, content FROM notes WHERE account_id = ?1 AND kind = 'focus' AND deleted_at IS NULL")
+    .bind(account)
+    .all<{ uid: string; content: string }>();
+  return Object.fromEntries(
+    await Promise.all(results.map(async (row) => [row.uid, await cipher.decrypt(account, row.uid, "text", row.content)])),
+  );
 }

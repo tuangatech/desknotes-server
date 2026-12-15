@@ -2,7 +2,7 @@
 
 A free, invite-only note service that keeps a few small plain-text notes in step between a Windows or Mac app and a web page, including on a phone. It is built to run on Cloudflare's free plan.
 
-**Status:** the notes API and accounts (build steps S1 and S2) work on a local server: invitations, signing in, the account page with computer tokens and data download, and reading and saving notes with backups, limits and encrypted storage. The note pages, the rest of the website and the admin pages are not built, and nothing is deployed.
+**Status:** the server is built up to step S4 and runs on a local server: the notes API, accounts, the website, the note and Focus pages and the admin pages. Nothing is deployed, the daily clean-up is not built, and the privacy and terms pages are drafts.
 
 ## What it will do
 
@@ -28,9 +28,10 @@ Make a file `.dev.vars` in the project folder. Git ignores it.
 ```
 NOTE_KEY_1=<32 random bytes in base64url>
 SESSION_SECRET=<32 random bytes in base64url>
+ADMIN_EMAILS=you@example.com
 ```
 
-This prints a suitable value; use a different one for each:
+`ADMIN_EMAILS` names who sees the admin pages at `/admin`. This prints a suitable value for the other two; use a different one for each:
 
 ```powershell
 node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"
@@ -45,7 +46,7 @@ npm run invite -- --local you@example.com
 npm run dev
 ```
 
-`invite` prints a link. Open it, press **Accept**, save the account key, and make a token on the account page. The server is at `http://127.0.0.1:8099`; try `/health`, or:
+`invite` prints a link. Open it, press **Accept** and save the account key. Your notes are at `/notes`; a token for a computer is made on the account page. The server is at `http://127.0.0.1:8099`; try `/health`, or:
 
 ```powershell
 curl.exe -H "Authorization: Bearer <token>" http://127.0.0.1:8099/api/v1/notes
@@ -53,7 +54,7 @@ curl.exe -H "Authorization: Bearer <token>" http://127.0.0.1:8099/api/v1/notes
 
 `npm run invite` again for the same address gives a new link, for a lost key. `npm run seed -- test@example.com` is a shortcut that makes a test account and prints its token without the browser.
 
-`npm test` runs the tests and `npm run typecheck` checks the types. With the server running, `npm run contract` makes the desktop app's calls against it, with a throw-away account.
+`npm test` runs the tests, `npm run typecheck` checks the types and `npm run build` bundles the browser code (`npm run dev` does it itself). With the server running, `npm run contract` makes the desktop app's calls against it, with a throw-away account.
 
 ## Repositories
 

@@ -22,8 +22,8 @@ afterEach(() => vi.restoreAllMocks());
 const submit = (path: string, form: Record<string, string>) =>
   send("POST", path, { form, headers: { Origin: ORIGIN } });
 
-const keyIn = (page: string) => /<code>(dnk_[A-Za-z0-9_-]{43})<\/code>/.exec(page)?.[1];
-const tokenIn = (page: string) => /<code>(dn_[A-Za-z0-9_-]{43})<\/code>/.exec(page)?.[1];
+const keyIn = (page: string) => /<code[^>]*>(dnk_[A-Za-z0-9_-]{43})<\/code>/.exec(page)?.[1];
+const tokenIn = (page: string) => /<code[^>]*>(dn_[A-Za-z0-9_-]{43})<\/code>/.exec(page)?.[1];
 
 /** Accepts a link, and returns the reply, the key shown and the browser's cookie. */
 async function accept(code: string) {
@@ -176,7 +176,7 @@ describe("signing in", () => {
     const { key } = await accept(made.code);
     const reply = await submit("/signin", { key: `  ${key}\n` });
     expect(reply.status).toBe(303);
-    expect(reply.headers.get("Location")).toBe("/account");
+    expect(reply.headers.get("Location")).toBe("/notes");
     expect((await browse(cookieOf(reply), "GET", "/account")).status).toBe(200);
   });
 
@@ -210,7 +210,7 @@ describe("signing in", () => {
 
   it("goes to the account page when already signed in", async () => {
     const user = await newAccount();
-    expect((await user.web("GET", "/signin")).headers.get("Location")).toBe("/account");
+    expect((await user.web("GET", "/signin")).headers.get("Location")).toBe("/notes");
     expect((await send("GET", "/signin")).status).toBe(200);
   });
 
@@ -341,7 +341,7 @@ describe("the account page", () => {
 
   it("has no inline script or style", async () => {
     const page = await (await (await newAccount()).web("GET", "/account")).text();
-    expect(page).not.toMatch(/<script(?![^>]*\ssrc=)|<style|\sstyle=|\son[a-z]+=/i);
+    expect(page).not.toMatch(/<script(?![^>]*(?:\ssrc=|\stype="application\/json"))|<style|\sstyle=|\son[a-z]+=/i);
   });
 });
 

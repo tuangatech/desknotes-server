@@ -45,6 +45,7 @@ describe("the export", () => {
       terms_accepted_at: null,
       last_seen_at: expect.any(String),
       key_replaced_at: null,
+      focus: { minutes: 20, tasks: 3, chars: 30 },
       country: null,
       region: null,
       city: null,

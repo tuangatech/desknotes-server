@@ -10,6 +10,7 @@ export default defineConfig(async () => {
   const secrets = {
     NOTE_KEY_1: randomBytes(32).toString("base64url"),
     SESSION_SECRET: randomBytes(32).toString("base64url"),
+    ADMIN_EMAILS: "admin@example.com",
   };
   Object.assign(process.env, secrets);
   return {

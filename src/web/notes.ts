@@ -1,0 +1,163 @@
+// The note pages (spec 9.3 to 9.5, design 4.7). The server sends the frame and the data; the page's
+// script draws it, and every change goes through /api/v1 with the session cookie.
+
+import { Hono } from "hono";
+import { html } from "hono/html";
+import { validUid } from "../api/input";
+import { noteCipher } from "../db/crypto";
+import { focusOf } from "../db/focus";
+import { focusTexts, listNotes, readNote, type Store } from "../db/notes";
+import { loadSettings } from "../db/settings";
+import { hasConnected } from "../db/tokens";
+import type { AppEnv } from "../http/env";
+import { titleOf } from "../notes/text";
+import { signedIn } from "./guard";
+import { icon } from "./icons";
+import { message, page, redirect } from "./page";
+
+const COLORS = ["yellow", "green", "pink", "purple", "blue", "gray", "charcoal"] as const;
+
+const store = (env: Env): Store => ({ db: env.DB, cipher: noteCipher(env) });
+
+const colorOf = (color: string | null) => (COLORS as readonly string[]).find((name) => name === color) ?? "blue";
+
+/** Shown until the first computer has connected. */
+const getStarted = html`<section class="card started">
+<h2>Get started</h2>
+<ol class="steps">
+<li><strong>Download the app</strong> <span class="soft">For Windows or Mac.</span> <a href="/download">Download</a></li>
+<li><strong>Make a token</strong> <span class="soft">On your account page, one for each computer.</span> <a href="/account">Your account</a></li>
+<li><strong>Paste it into the app</strong> <span class="soft">Your notes appear, and stay in step.</span></li>
+</ol>
+<p class="soft small">On a phone there is nothing to install: add this page to your home screen.</p>
+</section>`;
+
+export const notePages = new Hono<AppEnv>();
+
+notePages.get("/", signedIn("active"), async (c) => {
+  const account = c.get("account");
+  const db = store(c.env);
+  const [list, texts, settings, connected] = await Promise.all([
+    listNotes(account, db),
+    focusTexts(account, db),
+    loadSettings(c.env.DB),
+    hasConnected(c.env.DB, account),
+  ]);
+  return page(
+    c,
+    "Notes",
+    html`<header class="list-head">
+<h1>Notes</h1>
+<details id="new" class="drop">
+<summary class="button">${icon("plus")} New</summary>
+<div class="menu">
+<a href="/notes/new">${icon("note")} New note</a>
+<a href="/notes/new?kind=focus">${icon("play")} New focus</a>
+</div>
+</details>
+<a class="button icon" href="/account" title="Account" aria-label="Account">${icon("person")}</a>
+</header>
+${connected ? "" : getStarted}
+<ul id="cards" class="cards"></ul>
+<p id="count" class="soft count"></p>
+<noscript><p class="error">The notes need JavaScript.</p></noscript>`,
+    {
+      nav: "none",
+      app: "list",
+      needs: ["/list.js", "/focus.js"],
+      data: {
+        account,
+        maxNotes: settings.max_notes,
+        maxNoteChars: settings.max_note_chars,
+        focus: list.focus,
+        notes: list.notes.map(({ uid, title, version, updated_at, color, kind }) => ({
+          uid,
+          title,
+          version,
+          updated_at,
+          color,
+          kind,
+        })),
+        texts,
+      },
+    },
+  );
+});
+
+// Nothing is stored until something is typed.
+notePages.get("/new", signedIn("active"), (c) =>
+  redirect(`/notes/${crypto.randomUUID()}${c.req.query("kind") === "focus" ? "?kind=focus" : ""}`),
+);
+
+/** The header, the editors and the menu of one note or Focus: the script fills them. */
+const noteFrame = (main: boolean) => html`<div class="paper">
+<header class="head">
+<a class="back" href="/notes">${icon("back")}<span>All notes</span></a>
+<span id="progress" class="progress" hidden><span id="segments"></span><span id="tally"></span></span>
+<span id="editing" class="soft" hidden>Editing</span>
+<span class="push"></span>
+<a id="add" class="button icon" href="/notes/new" title="New note" aria-label="New note">${icon("plus")}</a>
+<button id="edit" type="button" class="icon" title="Edit the tasks" aria-label="Edit the tasks" hidden>${icon("pencil")}</button>
+<button id="done" type="button" class="icon" title="Finish editing" aria-label="Finish editing" hidden>${icon("check")}</button>
+<button id="colors" type="button" class="icon" title="Colour and more" aria-label="Colour and more" aria-expanded="false">${icon("palette")}</button>
+</header>
+<div id="palette" class="menu palette" hidden>
+<div class="swatches">${COLORS.map(
+  (color) => html`<button type="button" data-color="${color}" title="${color}" aria-label="${color}"></button>`,
+)}</div>
+<a href="/notes">${icon("grid")} All notes</a>
+${main ? "" : html`<button id="delete" type="button" class="bad">${icon("trash")} Delete…</button>`}
+</div>
+<p id="gone" class="notice" hidden>This note was deleted. It cannot be edited.</p>
+<p id="conflict" class="notice" hidden>Another device had changed this note. Its text was replaced, and is kept for a while and included in Download my data. <button type="button">OK</button></p>
+<div id="rich" hidden></div>
+<div id="focus" hidden></div>
+<textarea id="tasks" aria-label="Tasks, one a line" autocapitalize="sentences" hidden></textarea>
+<div id="limits" class="limits" hidden><span id="length"></span><span id="count"></span></div>
+<p id="status" role="status"></p>
+<dialog id="confirm">
+<form method="dialog">
+<h2>Delete this note?</h2>
+<p>It cannot be brought back here.</p>
+<div class="actions"><button value="cancel">Cancel</button><button value="delete" class="danger">Delete</button></div>
+</form>
+</dialog>
+</div>
+<noscript><p class="error">The notes need JavaScript.</p></noscript>`;
+
+notePages.get("/:uid", signedIn("active"), async (c) => {
+  const uid = c.req.param("uid");
+  if (!validUid(uid)) return message(c, "Not found", "There is no such note.", 404, ["/notes", "All notes"]);
+  const account = c.get("account");
+  const [{ note }, settings, focus] = await Promise.all([
+    readNote(account, store(c.env), uid),
+    loadSettings(c.env.DB),
+    focusOf(c.env.DB, account),
+  ]);
+  const kind = note?.kind ?? (c.req.query("kind") === "focus" && uid !== "main" ? "focus" : "note");
+  const color = colorOf(note?.color ?? null);
+  // A deleted note's text is not shown: there are no pages for deleted notes.
+  const content = note && !note.deleted ? await note.content() : "";
+  const nonce = crypto.getRandomValues(new Uint8Array(16)).toBase64();
+  c.set("styleNonce", nonce);
+  return page(c, titleOf(content) || (kind === "focus" ? "Focus" : "Note"), noteFrame(uid === "main"), {
+    nav: "none",
+    layout: "paper",
+    color,
+    kind,
+    app: "note",
+    needs: ["/list.js", "/focus.js"],
+    data: {
+      account,
+      uid,
+      kind,
+      color: note?.color ?? null,
+      version: note?.version ?? 0,
+      content,
+      deleted: note?.deleted ?? false,
+      maxNoteChars: settings.max_note_chars,
+      focus,
+      nonce,
+    },
+  });
+});

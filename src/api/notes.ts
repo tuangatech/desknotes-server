@@ -16,19 +16,13 @@ import { hashTag, matches } from "./etag";
 import { parseColor, parseObject, parseSave, validUid } from "./input";
 import { pollSeconds } from "./poll";
 import { trackPresence } from "./presence";
+import { dailyLimit, requireJson } from "./replies";
 
 const store = (env: Env): Store => ({ db: env.DB, cipher: noteCipher(env) });
 
 const invalid = (field: string) => json({ error: `invalid ${field}` }, 422);
 const noSuchNote = () => json({ error: "no such note" }, 404);
 const noteDeleted = () => json({ error: "note deleted" }, 410);
-
-/** The reply to a write over the account's day. */
-function dailyLimit(): Response {
-  const reply = json({ error: "daily limit reached" }, 429);
-  reply.headers.set("Retry-After", "3600");
-  return reply;
-}
 
 type Refusal = Extract<SaveResult, { ok: false }>["reason"];
 
@@ -68,13 +62,6 @@ const forClients = ({ max_notes, max_note_chars, latest_app, min_app, notice }: 
   notice,
 });
 
-/** PUT and PATCH carry JSON. */
-const requireJson = createMiddleware<AppEnv>(async (c, next) => {
-  const type = c.req.header("Content-Type")?.split(";")[0]?.trim().toLowerCase();
-  if (type !== "application/json") return json({ error: "content type must be application/json" }, 415);
-  await next();
-});
-
 /** Checks the uid of the path: the app uses it in file names. */
 const requireUid = createMiddleware<AppEnv>(async (c, next) => {
   if (!validUid(c.req.param("uid") ?? "")) return invalid("uid");
@@ -89,7 +76,7 @@ notes.get("/", requireCredential, trackPresence, async (c) => {
   const account = c.get("account");
   const settings = await loadSettings(c.env.DB);
   const list = await listNotes(account, store(c.env));
-  const body = JSON.stringify({ account, client: forClients(settings), notes: list.notes });
+  const body = JSON.stringify({ account, client: forClients(settings), focus: list.focus, notes: list.notes });
   const tag = await hashTag(body);
   const seconds = pollSeconds(list.presence, clientId(c.req.header("X-Client")), settings, new Date());
   return readReply(matches(c.req.header("If-None-Match"), tag) ? null : body, tag, seconds);

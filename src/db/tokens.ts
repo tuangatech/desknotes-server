@@ -46,3 +46,12 @@ export async function revokeToken(db: D1Database, account: AccountId, id: string
   const result = await db.prepare("DELETE FROM tokens WHERE id = ?1 AND account_id = ?2").bind(id, account).run();
   return result.meta.changes > 0;
 }
+
+/** Whether a computer of this account has ever made a request. */
+export async function hasConnected(db: D1Database, account: AccountId): Promise<boolean> {
+  const row = await db
+    .prepare("SELECT 1 FROM tokens WHERE account_id = ?1 AND last_used_at IS NOT NULL LIMIT 1")
+    .bind(account)
+    .first();
+  return row !== null;
+}

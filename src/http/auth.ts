@@ -17,6 +17,16 @@ import { sessionOf, withSession, type SignedIn } from "./session";
 
 const unauthorized = () => json({ error: "unauthorized" }, 401);
 
+/**
+ * Whether the request names another account than its credential's. A client may say which account
+ * it is working for, so that nothing typed under one is stored under another (spec 6.1). The header
+ * picks no account: the credential does.
+ */
+function forAnother(c: Context<AppEnv>, account: string): boolean {
+  const named = c.req.header("X-Account");
+  return named !== undefined && named !== account;
+}
+
 /** A request with a computer token, or with nothing that signs it in. */
 async function byToken(c: Context<AppEnv>, header: string | undefined, next: Next): Promise<Response | void> {
   const token = bearerToken(header);
@@ -27,7 +37,7 @@ async function byToken(c: Context<AppEnv>, header: string | undefined, next: Nex
   if (!hash || !owner) return (await overLimit(c, addressKey(c))) ?? unauthorized();
   const limited = await overLimit(c, `account:${owner.account_id}`);
   if (limited) return limited;
-  if (owner.status !== "active") return unauthorized();
+  if (owner.status !== "active" || forAnother(c, owner.account_id)) return unauthorized();
 
   c.set("account", accountIdFromCredential(owner.account_id));
   try {
@@ -43,7 +53,7 @@ async function byToken(c: Context<AppEnv>, header: string | undefined, next: Nex
 async function byCookie(c: Context<AppEnv>, signed: SignedIn, next: Next): Promise<Response | void> {
   const limited = await overLimit(c, `account:${signed.owner.id}`);
   if (limited) return limited;
-  if (signed.owner.status !== "active") return unauthorized();
+  if (signed.owner.status !== "active" || forAnother(c, signed.owner.id)) return unauthorized();
   const reading = c.req.method === "GET" || c.req.method === "HEAD";
   if (!reading && !sameOrigin(c)) return json({ error: "wrong origin" }, 403);
   await withSession(c, signed, next);

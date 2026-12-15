@@ -61,7 +61,7 @@ export const MAX_TOKENS = 10;
 export const MAX_BODY_BYTES = MB;
 
 /** The stored value as the setting's type, or undefined when it is not allowed. */
-function parse(name: SettingName, raw: string): number | string | undefined {
+export function parseSetting(name: SettingName, raw: string): number | string | undefined {
   const setting = SETTINGS[name];
   switch (setting.type) {
     case "number": {
@@ -81,7 +81,7 @@ export function resolveSettings(rows: readonly { name: string; value: string }[]
   const stored = new Map(rows.map((row) => [row.name, row.value]));
   const entries = (Object.keys(SETTINGS) as SettingName[]).map((name) => {
     const raw = stored.get(name);
-    const value = raw === undefined ? undefined : parse(name, raw);
+    const value = raw === undefined ? undefined : parseSetting(name, raw);
     return [name, value ?? SETTINGS[name].default];
   });
   return Object.fromEntries(entries) as Settings;

@@ -3,6 +3,8 @@
 
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
+import { adminPages } from "./admin/routes";
+import { focus } from "./api/focus";
 import { notes } from "./api/notes";
 import { ping } from "./db/health";
 import type { AppEnv } from "./http/env";
@@ -13,7 +15,9 @@ import { logRequest } from "./http/log";
 import { MAX_BODY_BYTES } from "./settings";
 import { accountPages } from "./web/account";
 import { exportData } from "./web/export";
+import { notePages } from "./web/notes";
 import { publicPages } from "./web/public";
+import { sitePages } from "./web/site";
 
 export const app = new Hono<AppEnv>();
 
@@ -28,9 +32,13 @@ app.get("/health", async (c) => {
 app.all("/health", methodNotAllowed("GET, HEAD"));
 
 app.route("/api/v1/notes", notes);
+app.route("/api/v1/focus", focus);
 app.route("/", publicPages);
+app.route("/", sitePages);
+app.route("/notes", notePages);
 app.route("/account", accountPages);
 app.route("/account/export", exportData);
+app.route("/admin", adminPages);
 
 app.notFound(() => json({ error: "not found" }, 404));
 app.onError((error) => serverError(error));

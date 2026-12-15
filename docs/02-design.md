@@ -108,9 +108,9 @@ desknotes-server/
 │   ├── jobs/         daily clean-up
 │   ├── notes/        saving and pruning rules: no Cloudflare or Hono imports
 │   └── db/           all SQL, and the encryption of note text
-├── client/           the browser code of the note pages, bundled into public/ (step S3)
-├── public/           styles, page scripts, list.js, focus.js, icons, manifest, _headers
-├── scripts/          invite, seed, contract
+├── client/           the browser code of the pages, bundled into public/app/
+├── public/           styles, list.js, focus.js, invite.js, icons, manifest, _headers
+├── scripts/          build, invite, seed, contract
 ├── tests/
 └── docs/
 ```
@@ -196,7 +196,7 @@ In step S0 all three were filled in for a home connection. It is where the netwo
 | `SESSION_SECRET`, `NOTE_KEY_1`, `ADMIN_EMAILS` | Worker secrets; `.dev.vars` locally | `wrangler secret put` |
 | Names of the secrets the code uses | `wrangler.jsonc` (`secrets.required`, in each environment) | A deploy |
 
-`secrets.required` gives the secrets their types without `.dev.vars`, which CI does not have. Only the names listed there are read from `.dev.vars`, so a new secret is added to it with the code that first uses it. So far those are `SESSION_SECRET` and `NOTE_KEY_1`; `ADMIN_EMAILS` comes with the admin pages (step S4).
+`secrets.required` gives the secrets their types without `.dev.vars`, which CI does not have. Only the names listed there are read from `.dev.vars`, so a new secret is added to it with the code that first uses it. Those are `SESSION_SECRET`, `NOTE_KEY_1` and `ADMIN_EMAILS`, addresses separated by commas or spaces.
 
 Not a YAML file: it would be built into the Worker at deploy, so changing it would still need a deploy, and it would need a parser.
 
@@ -208,8 +208,8 @@ Choices the spec leaves open, the simplest safe one each.
 |---|---|
 | Asking before something destructive | Revoke, **New account key** and **Sign out everywhere** show their warning in a `<details>` that must be opened before the button. No script and no dialog. **Delete account** asks for the word, in any case |
 | Token names | 1 to 32 characters, any script; line breaks and runs of spaces become one space |
-| After signing in | `/account`, until `/notes` exists (step S3 changes it to `/notes`) |
-| Terms and Privacy Policy | The invitation page names them without links: the pages do not exist yet |
+| After signing in | `/notes` |
+| Terms and Privacy Policy | The invitation page links to `/terms` and `/privacy`, both marked as drafts until the owner approves them (step S6) |
 | Suspended account | Signs in and out, downloads its data, deletes itself |
 | Deleting account | Sees the date, cancels (not after an admin's delete) and signs out. No export. The removal itself is the daily job (step S5) |
 | `GET /account/export` | The account (with its location), its computers without token hashes or ids, and every note without its text or title, with its number of backups |
@@ -218,7 +218,7 @@ Choices the spec leaves open, the simplest safe one each.
 
 ### 4.7 Note pages
 
-How [spec 9.3 to 9.5](01-server-specs.md#93-all-notes) is built, in step S3.
+How [spec 9.3 to 9.5](01-server-specs.md#93-all-notes) is built.
 
 | Topic | How |
 |---|---|
@@ -226,10 +226,28 @@ How [spec 9.3 to 9.5](01-server-specs.md#93-all-notes) is built, in step S3.
 | Focus cards | The list page reads and decrypts the text of Focus notes only, and sends it with the page, so a card needs no extra request. The API's list still never reads text |
 | Editor | CodeMirror 6, with the first line styled as the heading. A Focus is edited in a plain textarea |
 | Build | `npm run build` bundles `client/` with esbuild. `wrangler.jsonc` runs it (`build.command`) before `dev` and `deploy`. The bundles are not in git |
-| Editor's styles | CodeMirror adds a `<style>` element, which the policy of section 8.3 refuses. The note page gets a new nonce on every reply, allowed by `style-src` and given to the editor **(proposed: check in a browser first)** |
+| Editor's styles | CodeMirror adds a `<style>` element, which the policy of section 8.3 refuses. The note page gets a new nonce on every reply, allowed by `style-src` and given to the editor Checked in a browser on a local server |
 | Kept in the browser | Drafts and Focus clocks under `{account}:…`, removed on signing out, as both hold note text |
 | Focus settings | On the account row, sent with the page. The account page changes them with a form, like its other actions; the app with `PUT /api/v1/focus` |
 | Shared rules | `list.js` and `focus.js` are plain scripts in `public/`, not bundled, so that the app can copy them |
+| Saving and polling | `client/sync.ts` has no DOM: it is tested with the server's replies scripted |
+| Another account in the browser | Every call carries `X-Account` ([spec 6.1](01-server-specs.md#61-rules-for-every-call)) |
+| Changes elsewhere | The list page reloads itself when the list differs, without `X-Active`. A note page gets new text by polling; a new colour or new Focus settings show on the next load |
+
+### 4.8 Admin pages
+
+How [spec 10](01-server-specs.md#10-admin-pages) is built.
+
+| Topic | How |
+|---|---|
+| Who gets in | A signed-in, active account whose address is in `ADMIN_EMAILS`, signed in within 12 hours. Anyone else gets the reply of a path that does not exist |
+| Forms | Plain forms with the `Origin` check; each action sits in a `<details>` that must be opened first. An admin cannot suspend or delete their own account |
+| Queries | `db/admin.ts`, the only SQL across accounts. It selects no text or title |
+| Log | One line for each action and each changed setting, written in the same batch as the change |
+| Settings | Only what differs from the default is stored. One value out of range saves nothing |
+| Database size | From the result of a query (`meta.size_after`) |
+| Last daily job | The `daily_job_at` row of `settings`, which the job of step S5 writes. Until then the line warns |
+| Estimate of requests | `notes/estimate.ts`, used by the server and by the page's script |
 
 ## 5. Data model
 
@@ -482,7 +500,7 @@ D1 encrypts data at rest and in transit ([Cloudflare's page](https://developers.
 
 **Headers.** On every reply of the Worker: `Content-Security-Policy: default-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'`, `Strict-Transport-Security`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin`. Not `no-referrer`: under it a browser sends `Origin: null` with a form post, which the `Origin` check refuses. Static files do not pass through the Worker, so their headers are set in `public/_headers`; a test holds the two the same.
 
-**Secrets.** `SESSION_SECRET`, `NOTE_KEY_1` and, from step S4, `ADMIN_EMAILS`, set with `wrangler secret put`; locally in `.dev.vars`, ignored by git. None in the repository.
+**Secrets.** `SESSION_SECRET`, `NOTE_KEY_1` and `ADMIN_EMAILS`, set with `wrangler secret put`; locally in `.dev.vars`, ignored by git. None in the repository.
 
 **Logs.** Cloudflare's automatic invocation logs are **turned off**: they record the full address and the request headers, the caller's IP address among them. The Worker writes its own line instead: route pattern, status, time, account id and location (country, region, city, section 4.4). Never a token, account key, invite code, cookie, IP address or note text. Cloudflare keeps logs at most 7 days, so the numbers about where users are come from the database.
 
@@ -523,7 +541,7 @@ It is `TEXT` and not `BLOB` because D1 gives a `BLOB` back as a JavaScript array
 
 - **Notes are not end-to-end encrypted.** They are encrypted in the database, but whoever controls the Cloudflare account can still read them with code that uses the key. The privacy page says so.
 - **An admin can take over an account** by issuing **New link** and opening it. It is not silent: the user is signed out everywhere on the web and their key stops working, and the admin log records it (from step S4). The account page also shows when the key was last replaced by a link.
-- **(proposed)** Admin pages ask for a sign-in less than 12 hours old, so a long-lived session on an old device is not an admin session.
+- Admin pages ask for a sign-in less than 12 hours old, so a long-lived session on an old device is not an admin session.
 
 ### 8.7 If something goes wrong
 
@@ -652,9 +670,10 @@ Create `.dev.vars` in the project folder, with your own values. Git ignores it.
 ```
 NOTE_KEY_1=<32 random bytes in base64url>
 SESSION_SECRET=<32 random bytes in base64url>
+ADMIN_EMAILS=you@example.com
 ```
 
-Step S4 adds `ADMIN_EMAILS`. Until then the server does not read it (section 4.5).
+`ADMIN_EMAILS` names who sees `/admin`. For the other two:
 
 ```powershell
 node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"
@@ -677,6 +696,7 @@ npm run dev
 | Start the server, restarting on every change | `npm run dev` |
 | Run the tests | `npm test` |
 | Check types | `npm run typecheck` |
+| Build the browser code (`dev` and `deploy` do it themselves) | `npm run build` |
 | Invite, or send a new link to, an address | `npm run invite -- --local you@example.com` |
 | Make the desktop app's calls against the running server | `npm run contract` |
 | Apply a new migration | `npm run migrate:local` |
@@ -692,7 +712,8 @@ The scripts **(proposed)**:
   "dev": "wrangler dev --port 8099 --infer-origin-from-routes=false --test-scheduled",
   "test": "vitest run",
   "types": "wrangler types",
-  "typecheck": "wrangler types && tsc --noEmit",
+  "typecheck": "wrangler types && tsc --noEmit && tsc --noEmit -p client",
+  "build": "node scripts/build.mjs",
   "migrate:local": "wrangler d1 migrations apply desknotes --local",
   "seed": "node scripts/seed.mjs",
   "invite": "node scripts/invite.mjs",
@@ -803,7 +824,7 @@ npx wrangler d1 create desknotes-staging --location=enam
 npx wrangler d1 migrations apply desknotes --remote -c wrangler.local.jsonc
 npx wrangler secret put SESSION_SECRET -c wrangler.local.jsonc
 npx wrangler secret put NOTE_KEY_1 -c wrangler.local.jsonc
-npx wrangler secret put ADMIN_EMAILS -c wrangler.local.jsonc   # from step S4
+npx wrangler secret put ADMIN_EMAILS -c wrangler.local.jsonc
 npx wrangler deploy -c wrangler.local.jsonc
 npm run invite -- --url https://<domain> you@example.com
 ```
@@ -908,7 +929,8 @@ Domain rules are tested as plain functions. Everything with SQL or HTTP runs in 
 | Settings | bounds on the server; a change alters the list `ETag` |
 | Jobs | clean-up removes only what is due |
 | The app's contract | a script makes the desktop app's calls (paths, headers, `ETag` strings, `DELETE` with no body, the `409`, `413` and `429` replies) against a local server or staging. The daily write limit is checked on a local server only: it needs the database |
-| Scripts | list, Focus and clock rules under Vitest |
+| Scripts | list, Focus and clock rules, and keeping a note in step (`client/sync.ts`), under Vitest |
+| Admin | who gets in; each action and its log line; settings bounds and defaults; no note text on any page |
 | Note pages | `main` first; a Focus card's task and progress; no page or route for backups or deleted notes; the nonce changes each time |
 | By hand | every form in a real browser; offline then reconnect on the web page; iPhone Safari with Telex; ticking by tap; accepting an invitation on an iPhone |
 

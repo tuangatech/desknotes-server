@@ -110,41 +110,53 @@ By hand: in Chromium on the local server. The download was caught in the page an
 - No limit on the number of accounts: invitations are by hand, and Cloudflare's figures say when to pay.
 - A note is typed in CodeMirror, so the server project gets a build step ([design 4.7](02-design.md#47-note-pages)).
 
+**Chosen when planning the build**
+
+| Topic | Choice |
+|---|---|
+| Another account in the same browser | Sign out and in again in one tab, and an open note page of the first account must not save with the new cookie. The pages send `X-Account` with their account id, and the server answers `401` when the credential is another account's ([spec 6.1](01-server-specs.md#61-rules-for-every-call)) |
+| New uid | Made by `GET /notes/new`, carried to the page in the address with its kind; nothing is stored until something is typed |
+| The list page changing | It reloads itself when the list differs from what it was drawn with, without `X-Active` |
+| Banner and contact | Read with the settings by the page frame. A failure shows the page without them |
+| Admin's 12 hours | An admin with an older sign-in is asked to sign out and in again |
+| Estimate of requests | One pure function, used by the settings page's server code and its script |
+| Testing by hand | A local server with its own state folder and test values, so that neither `.dev.vars` nor the local database is touched |
+
 **S3: web pages**
 
 In order. Each part ends with its tests passing and a look in a browser, at desktop width and at 320 px.
 
 *S3.1 Build and page frame*
 
-- [ ] `client/` bundled by esbuild into `public/`, run by `npm run build`, by `wrangler.jsonc` before `dev` and `deploy`, and in CI.
-- [ ] The page frame and stylesheet: the 7 colours, note and Focus papers, the dots; light and dark around the notes.
-- [ ] `list.js` and `focus.js` in `public/`, with their tests.
-- [ ] A nonce for the editor's styles. Try it first in a browser: it decides whether the editor works under the security policy.
+- [x] `client/` bundled by esbuild into `public/`, run by `npm run build`, by `wrangler.jsonc` before `dev` and `deploy`, and in CI.
+- [x] The page frame and stylesheet: the 7 colours, note and Focus papers, the dots; light and dark around the notes.
+- [x] `list.js` and `focus.js` in `public/`, with their tests.
+- [x] A nonce for the editor's styles. Try it first in a browser: it decides whether the editor works under the security policy.
 
 *S3.2 All notes*
 
-- [ ] `GET /notes`: `main` first, cards, Focus task and progress, the count, the **Get started** panel.
-- [ ] **+ New** for a note or a Focus; `GET /notes/new`. Signing in lands on `/notes`.
-- [ ] The list asks again as [spec 8](01-server-specs.md#8-what-clients-rely-on) says, and sends drafts left from earlier visits.
+- [x] `GET /notes`: `main` first, cards, Focus task and progress, the count, the **Get started** panel.
+- [x] **+ New** for a note or a Focus; `GET /notes/new`. Signing in lands on `/notes`.
+- [x] The list asks again as [spec 8](01-server-specs.md#8-what-clients-rely-on) says, and sends drafts left from earlier visits.
 
 *S3.3 A note*
 
-- [ ] `GET /notes/{uid}`: the editor, first line as heading, list helpers, ticking by click and tap.
-- [ ] Saving, drafts, status line, conflict and deleted notices, cursor kept when newer text arrives.
-- [ ] Palette: colours, **All notes**, **Delete…**.
+- [x] `GET /notes/{uid}`: the editor, first line as heading, list helpers, ticking by click and tap.
+- [x] Saving, drafts, status line, conflict and deleted notices, cursor kept when newer text arrives.
+- [x] Palette: colours, **All notes**, **Delete…**.
 
 *S3.4 A Focus*
 
-- [ ] Showing view: dial, pause, rows, done, "Run this again?", sound at zero.
-- [ ] Clocks: start, pause, one at a time, right after a locked phone, removed on signing out. The clock rules are pure functions with tests.
-- [ ] Editing view with the limits.
-- [ ] Focus settings kept with the account ([spec 9.5](01-server-specs.md#95-a-focus)): migration 0003, `focus` in the list reply, `PUT /api/v1/focus`, the form on the account page, the export. With tests, a case in the two-account test and in `scripts/contract.mjs`.
+- [x] Showing view: dial, pause, rows, done, "Run this again?", sound at zero.
+- [x] Clocks: start, pause, one at a time, right after a locked phone, removed on signing out. The clock rules are pure functions with tests.
+- [x] Editing view with the limits.
+- [x] Focus settings kept with the account ([spec 9.5](01-server-specs.md#95-a-focus)): migration 0003, `focus` in the list reply, `PUT /api/v1/focus`, the form on the account page, the export. With tests, a case in the two-account test and in `scripts/contract.mjs`.
 
 *S3.5 The other pages*
 
-- [ ] `/`, `/download` (its "not out yet" state while `latest_app` is empty), `/guide`.
-- [ ] `/privacy` and `/terms` as drafts for **You** to approve (S6); the invitation page links to them.
-- [ ] Web app manifest and icons.
+- [x] `/`, `/download` (its "not out yet" state while `latest_app` is empty), `/guide`.
+- [x] `/privacy` and `/terms` as drafts for **You** to approve (S6); the invitation page links to them.
+- [x] Web app manifest and icons.
 
 *S3.6 On staging*
 
@@ -157,31 +169,35 @@ Not in S3: pages for backups and deleted notes, sharing clocks between devices, 
 
 Done when: the by-hand cases of [design 13](02-design.md#13-testing) pass, and the pages match the mockups.
 
+**Where S3 stands:** S3.1 to S3.5 are built and tested, and tried in a browser against a local server at 1100 and 320 px. Not tried yet: sound at zero, Telex, ticking by touch, a locked phone, offline and back, the pages of an iPhone. S3.6 waits for the owner's approval, so S3 is not done.
+
 **S4: admin pages**
 
 In order, after S3.
 
 *S4.1 Who gets in*
 
-- [ ] The `ADMIN_EMAILS` secret. Everyone else gets `404` on `/admin`.
-- [ ] A sign-in less than 12 hours old, from the time kept in the session cookie ([design 8.6](02-design.md#86-what-the-owner-can-see), proposed).
+- [x] The `ADMIN_EMAILS` secret. Everyone else gets `404` on `/admin`.
+- [x] A sign-in less than 12 hours old, from the time kept in the session cookie ([design 8.6](02-design.md#86-what-the-owner-can-see), proposed).
 
 *S4.2 Accounts*
 
-- [ ] **Invite**, with the link shown once; the list with search, filter and sort ([spec 10.2](01-server-specs.md#102-accounts)).
-- [ ] One account: **New link**, **Suspend**, **Reactivate**, **Revoke all tokens**, **Delete**, each confirmed and logged. **Suspend** sets `suspended_at`, an admin's **Delete** sets `deleted_by`, and **New link** goes through the same `invites` table.
-- [ ] `/admin/log`.
+- [x] **Invite**, with the link shown once; the list with search, filter and sort ([spec 10.2](01-server-specs.md#102-accounts)).
+- [x] One account: **New link**, **Suspend**, **Reactivate**, **Revoke all tokens**, **Delete**, each confirmed and logged. **Suspend** sets `suspended_at`, an admin's **Delete** sets `deleted_by`, and **New link** goes through the same `invites` table.
+- [x] `/admin/log`.
 
 *S4.3 Settings*
 
-- [ ] Each setting with its value, default and range, and the estimate of requests a day ([spec 10.3](01-server-specs.md#103-settings)).
-- [ ] The banner and contact address on the web pages; `notice`, `latest_app` and `min_app` in the list reply.
+- [x] Each setting with its value, default and range, and the estimate of requests a day ([spec 10.3](01-server-specs.md#103-settings)).
+- [x] The banner and contact address on the web pages; `notice`, `latest_app` and `min_app` in the list reply.
 
 *S4.4 Dashboard*
 
-- [ ] Health lines, numbers, accounts by country and region, app versions, the largest accounts, the link to Cloudflare with the free limits ([spec 10.1](01-server-specs.md#101-dashboard)).
+- [x] Health lines, numbers, accounts by country and region, app versions, the largest accounts, the link to Cloudflare with the free limits ([spec 10.1](01-server-specs.md#101-dashboard)).
 
 Done when: an admin can invite and suspend an account, a changed interval is in the next reply's `X-Poll-Seconds`, and no admin page shows note text or a title.
+
+**Where S4 stands:** built and tested on a local server. Not deployed. The last daily job reads "not run yet" until step S5.
 
 ## 5. Phase D: release
 

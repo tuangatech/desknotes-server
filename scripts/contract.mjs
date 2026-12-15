@@ -65,8 +65,8 @@ const client = `contract-${randomBytes(4).toString("hex")}`;
 let token;
 
 /** A call as the app makes it. */
-async function call(method, path, { json, headers } = {}) {
-  const reply = await fetch(`${url}/api/v1/notes${path}`, {
+async function call(method, path, { json, headers, base = "/api/v1/notes" } = {}) {
+  const reply = await fetch(`${url}${base}${path}`, {
     method,
     headers: {
       Authorization: `Bearer ${token}`,
@@ -131,6 +131,14 @@ async function checks() {
   );
   const painted = await call("PATCH", `/${uid}`, { json: { color: "green" } });
   check("colouring it", painted.body?.color === "green", JSON.stringify(painted.body));
+
+  const settings = (json) => call("PUT", "", { base: "/api/v1/focus", json });
+  const chosen = { minutes: 15, tasks: 4, chars: 40 };
+  const set = await settings(chosen);
+  check("setting Focus", set.status === 200 && set.body?.minutes === 15, `${set.status} ${JSON.stringify(set.body)}`);
+  check("the list has the Focus settings", (await call("GET", "")).body?.focus?.chars === chosen.chars);
+  expect("a Focus setting not offered", await settings({ ...chosen, minutes: 7 }), 422, "invalid focus settings");
+  await settings({ minutes: 20, tasks: 3, chars: 30 });
 
   expect("a note that is not there", await call("GET", "/c-nothing"), 404, "no such note");
   expect("main cannot be deleted", await call("DELETE", "/main"), 403);

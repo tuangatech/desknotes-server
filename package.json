@@ -7,9 +7,10 @@
   },
   "scripts": {
     "dev": "wrangler dev --port 8099 --infer-origin-from-routes=false --test-scheduled",
+    "build": "node scripts/build.mjs",
     "test": "vitest run",
     "types": "wrangler types",
-    "typecheck": "wrangler types && tsc --noEmit",
+    "typecheck": "wrangler types && tsc --noEmit && tsc --noEmit -p client",
     "migrate:local": "wrangler d1 migrations apply desknotes --local",
     "seed": "node scripts/seed.mjs",
     "invite": "node scripts/invite.mjs",
@@ -17,6 +18,10 @@
   },
   "devDependencies": {
     "@cloudflare/vitest-plugin": "^1.11.3",
+    "@codemirror/commands": "^6.11.2",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.44.3",
+    "esbuild": "^0.28.2",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2",
     "wrangler": "^4.173.1"

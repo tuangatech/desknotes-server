@@ -3,7 +3,10 @@
 // them against a real database. `wrangler d1 execute` takes no parameters, so every value is checked
 // before it goes into the text.
 
-const EMAIL = /^[a-z0-9._+-]+@[a-z0-9.-]+$/;
+import { emailFrom } from "../src/auth/email.ts";
+
+export { emailFrom };
+
 const ID = /^[a-z0-9-]{1,36}$/;
 const HASH = /^[0-9a-f]{64}$/;
 
@@ -13,12 +16,6 @@ export interface Invitation {
   /** Lowercase, as `emailFrom` gives it. */
   email: string;
   codeHash: string;
-}
-
-/** The address as it is stored, or null when it is not one this script takes. */
-export function emailFrom(input: string): string | null {
-  const email = input.trim().toLowerCase();
-  return email.length <= 254 && EMAIL.test(email) ? email : null;
 }
 
 /**

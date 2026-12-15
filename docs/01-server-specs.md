@@ -173,6 +173,7 @@ The schema is in the [design, section 5](02-design.md#5-data-model). These rules
 - `uid` is `[a-z0-9-]{1,36}`, lowercase only (the app uses it in file names). Anything else is `422`.
 - Unknown path under `/api/`: `404 {"error": "not found"}`. Unknown method on a known path: `405`.
 - Every client sends `X-Client`, a random id of 1 to 36 `[a-z0-9-]` it made once, and `X-Active: 1` as section 8.2 says. A missing or malformed one is ignored, never refused.
+- The web pages also send `X-Account`, the account they were drawn for. A credential of another account is `401`, so that a page left open cannot save into whoever signs in next in the same browser.
 - The list and single-note reads answer with `X-Poll-Seconds`, on `200` and `304` alike.
 
 ### 6.2 Calls
@@ -477,7 +478,7 @@ A change reaches other devices the next time they read the list. A new time is f
 
 ## 10. Admin pages
 
-Under `/admin`, for signed-in accounts whose email is in `ADMIN_EMAILS`. Everyone else gets `404`. **No admin page shows the text or title of a note.** Mockups: [dashboard](mockups/11-admin-dashboard.png), [accounts](mockups/12-admin-accounts.png), [one account](mockups/13-admin-account.png), [settings and log](mockups/14-admin-settings-log.png).
+Under `/admin`, for signed-in accounts whose email is in `ADMIN_EMAILS`. Everyone else gets `404`. An admin whose sign-in is more than 12 hours old is asked to sign in again. **No admin page shows the text or title of a note.** Mockups: [dashboard](mockups/11-admin-dashboard.png), [accounts](mockups/12-admin-accounts.png), [one account](mockups/13-admin-account.png), [settings and log](mockups/14-admin-settings-log.png).
 
 | Page | For |
 |---|---|
