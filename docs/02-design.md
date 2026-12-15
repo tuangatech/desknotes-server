@@ -794,8 +794,9 @@ If a row cannot be read, the run fails and the log says how many: do not remove 
 | Failure | What users see | What to do |
 |---|---|---|
 | D1 errors or outage | `503`; computers keep their text and retry | Check Cloudflare's status page |
-| Daily request quota used up | Cloudflare's error page (`Error 1027`) until 00:00 UTC | Find the source in analytics, suspend it, add a rate limiting rule. Refused requests still count |
+| Daily request quota used up | Cloudflare's error page (`Error 1027`) until 00:00 UTC, **never seen**: on 2026-12-15 the free account took 184 000 requests and 542 000 rows written in an hour without a refusal. The app treats any reply that is not the server's JSON as "try again" | Find the source in analytics, suspend it, add a rate limiting rule. Refused requests still count |
 | Daily row write limit | Saves fail with `503`; reading works | Lower `max_writes_day` |
+| D1 overloaded by many parallel requests | `503` from the Worker itself (`{"error":"server error"}`), a share of them while it lasts. Seen on staging with 60 parallel `/health` requests; 16 parallel ran 170 000 requests without one | None needed; the clients retry. A source that sends so many is found in analytics and rate limited |
 | Bad deploy | Errors after a release | `wrangler rollback` |
 | Bad migration | Wrong or missing data | Restore to the bookmark from 11.4 |
 | Daily job stops | Removed data lingers, breaking the deletion promise | `/admin` shows its age; fix the trigger |

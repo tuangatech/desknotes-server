@@ -266,7 +266,7 @@ Saves that arrive together never lose a replaced text that the rules above keep,
 
 ### 7.3 Server errors
 
-A database error, including a used-up daily quota, must answer `5xx`, never `4xx`. The app keeps the text and retries on `5xx`, but stops retrying that text on most `4xx`.
+A database error, including a used-up daily quota, must answer `5xx`, never `4xx`. The app keeps the text and retries on `5xx`, but stops retrying that text on most `4xx`. A reply that is not the server's JSON at all, such as an error page from Cloudflare's edge when a daily quota is used up, is treated like a `5xx`: keep the text and try again later. A quota has not been seen to run out on the free plan ([design 12.4](02-design.md#124-when-things-fail)), so the status of that page is not known.
 
 ### 7.4 Pruning backups
 
