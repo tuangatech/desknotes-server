@@ -394,13 +394,13 @@ describe("deleting an account", () => {
     expect((await remove(user, " Delete ")).status).toBe(303);
   });
 
-  it("sets the date 14 days on, stops computers and keeps the data", async () => {
+  it("sets the date 7 days on, stops computers and keeps the data", async () => {
     const user = await newAccount();
     await user.save("a", "kept");
     await remove(user, "delete");
     const row = await env.DB.prepare(
       `SELECT status, deleted_by,
-              delete_after > datetime('now', '+13 days') AS later, delete_after <= datetime('now', '+14 days') AS by
+              delete_after > datetime('now', '+6 days') AS later, delete_after <= datetime('now', '+7 days') AS by
          FROM accounts WHERE id = ?1`,
     )
       .bind(user.id)

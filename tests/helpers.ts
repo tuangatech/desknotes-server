@@ -76,7 +76,7 @@ export function accountRow(id: string) {
 export async function setState(id: string, status: string, more: { deletedBy?: "user" | "admin" } = {}): Promise<void> {
   await env.DB.prepare(
     `UPDATE accounts SET status = ?2, deleted_by = ?3,
-            delete_after = IIF(?2 = 'deleting', datetime('now', '+14 days'), NULL),
+            delete_after = IIF(?2 = 'deleting', datetime('now', '+7 days'), NULL),
             suspended_at = IIF(?2 = 'suspended', datetime('now'), suspended_at)
       WHERE id = ?1`,
   )

@@ -8,7 +8,7 @@ import { fromSql } from "./time";
 const HOUR_MS = 60 * 60 * 1000;
 
 /** Days between asking for a delete and the removal (spec 4.3). */
-export const DELETE_DAYS = 14;
+export const DELETE_DAYS = 7;
 
 export type Status = "invited" | "active" | "suspended" | "deleting";
 

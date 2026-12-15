@@ -209,23 +209,23 @@ In order. S5.1 to S5.3 come before anyone but the owner uses the server: without
 
 Why it is part of how the service works, not only clean-up: the note limit counts deleted notes too (up to 3 × `max_notes`, [design 6.1](02-design.md#61-concurrency)), so without the job a user who has made and deleted 21 notes can never make another (`409`); and accounts in `deleting` are never removed, which breaks the promise on the privacy page.
 
-- [ ] **Deletion timing.** `DELETE_DAYS` becomes 7 (`src/db/accounts.ts`). An admin's **Delete** sets `delete_after` to now, so the next run removes the account (`src/db/admin.ts`, and the text beside the button in `src/admin/accounts.ts`). Tests follow: `tests/accounts.test.ts`, `tests/helpers.ts`.
-- [ ] **What a user is told.** The delete screen says the date of removal and that they can cancel until then, and nothing more (`src/web/account.ts`). The privacy page says "within 4 weeks" (`src/web/site.ts`), the guide the 7 days.
-- [ ] `scheduled` handler in `src/index.ts`, calling `src/jobs/daily.ts`. `triggers.crons` is `0 3 * * *` in `wrangler.jsonc` **and in `env.staging`**: an environment does not inherit triggers.
-- [ ] The steps, in this order. Each one removes in bounded batches (at most 500 rows a statement, repeated) until nothing is left or the run's budget is used:
+- [x] **Deletion timing.** `DELETE_DAYS` becomes 7 (`src/db/accounts.ts`). An admin's **Delete** sets `delete_after` to now, so the next run removes the account (`src/db/admin.ts`, and the text beside the button in `src/admin/accounts.ts`). Tests follow: `tests/accounts.test.ts`, `tests/helpers.ts`.
+- [x] **What a user is told.** The delete screen says the date of removal and that they can cancel until then, and nothing more (`src/web/account.ts`). The privacy page says "within 4 weeks" (`src/web/site.ts`), the guide the 7 days.
+- [x] `scheduled` handler in `src/index.ts`, calling `src/jobs/daily.ts`; its SQL is in `src/db/jobs.ts`. `triggers.crons` is `0 3 * * *` in `wrangler.jsonc` **and in `env.staging`**: an environment does not inherit triggers. **Your `wrangler.local.jsonc` needs the same two `triggers` lines** (it is not in git), or a deploy with `-c` removes the schedule.
+- [x] The steps, in this order. Each one removes in bounded batches (at most 500 rows a statement, repeated) until nothing is left or the run's budget is used. One round is one D1 batch with every step once; the run repeats rounds until one removes nothing:
   1. Expired invitations.
   2. `presence` rows older than a day.
   3. Notes deleted more than `deleted_days` ago. Their backups go with them: chunks first when there are many, so no single statement is large.
   4. Backups older than 90 days, keeping the newest 3 of each note.
   5. Accounts with no note text that have not been seen for 90 days.
   6. Accounts past `delete_after`: their backups in chunks, then notes, tokens, invitations, presence, and last the account row.
-  7. Sign-out records past their expiry (S5.7).
-- [ ] **The budget.** A free-plan invocation may make a limited number of D1 calls (50 subrequests, to check) and 10 ms of CPU, and the job is all SQL. The run counts its calls and stops cleanly at a cap of about 40, leaving the rest for the next night. Measure a run on staging and set the cap from that.
-- [ ] **`daily_job_at` is written last, and only when every step ran to its end.** A run that stopped at its budget leaves it alone, so the dashboard's "older than 2 days" warning stays true. The next night carries on.
-- [ ] One log line with counts only: no id, address or text.
-- [ ] Safe to run twice, and two runs at once.
-- [ ] Tests, each rule and its opposite: a note deleted 6 days ago stays and one deleted 8 days ago goes; the newest 3 backups of a note stay however old; a removed account leaves no row in any table; a backlog larger than one run is finished by several runs, and only the last writes `daily_job_at`; a user stopped by the limit of 3 × `max_notes` can make a note after the job has run.
-- [ ] By hand: locally with `curl.exe "http://127.0.0.1:8099/cdn-cgi/local/scheduled"`; on staging with the cron set a few minutes ahead once, then back to 03:00. The dashboard line then shows the time.
+  7. Sign-out records past their expiry: added with S5.7.
+- [x] **The budget.** A free-plan invocation may make a limited number of D1 calls (50 subrequests, to check) and 10 ms of CPU, and the job is all SQL. The run stops cleanly after 40 rounds, leaving the rest for the next night. **Still to do on staging:** read the CPU time and the number of calls of a real run, and set `MAX_ROUNDS` from that.
+- [x] **`daily_job_at` is written last, and only when every step ran to its end.** A run that stopped at its budget leaves it alone, so the dashboard's "older than 2 days" warning stays true. The next night carries on.
+- [x] One log line with counts only: no id, address or text.
+- [x] Safe to run twice, and two runs at once (every statement removes only what is due).
+- [x] Tests (`tests/job.test.ts`, 16 cases), each rule and its opposite: a note deleted 6 days ago stays and one deleted 8 days ago goes; the newest 3 backups of a note stay however old; a removed account leaves no row in any table; a backlog larger than one run is finished by several runs, and only the last writes `daily_job_at`; a user stopped by the limit of 3 × `max_notes` can make a note after the job has run.
+- [ ] By hand: done locally on 2026-12-15 (`curl.exe "http://127.0.0.1:8099/cdn-cgi/handler/scheduled"` removed a due note and its backup and wrote the time). Still to do: on staging with the cron set a few minutes ahead once, then back to 03:00. The dashboard line then shows the time.
 
 *S5.2 Re-encrypting with a new key* ([design 8.5](02-design.md#85-encryption-of-note-text))
 

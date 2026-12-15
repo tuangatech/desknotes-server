@@ -1,7 +1,7 @@
 // What the admin pages ask and change, across accounts (spec 10, design 8.4). No statement here
 // selects the text or title of a note.
 
-import { DELETE_DAYS, type Status } from "./accounts";
+import type { Status } from "./accounts";
 import type { ComputerRow } from "./tokens";
 
 export interface AdminAccount {
@@ -148,7 +148,7 @@ export async function revokeAllTokens(db: D1Database, admin: string, id: string)
   ]);
 }
 
-/** The account is removed after 14 days, and the user cannot cancel. An unused link stops working. */
+/** The account is removed by the next daily run, and the user cannot cancel. An unused link stops working. */
 export async function adminDelete(db: D1Database, admin: string, id: string): Promise<void> {
   await db.batch([
     db
@@ -156,10 +156,10 @@ export async function adminDelete(db: D1Database, admin: string, id: string): Pr
         `UPDATE accounts
             SET suspended_at = IIF(status = 'suspended', COALESCE(suspended_at, datetime('now')), suspended_at),
                 status = 'deleting', deleted_by = 'admin',
-                delete_after = COALESCE(delete_after, datetime('now', ?2))
+                delete_after = datetime('now')
           WHERE id = ?1 AND NOT (status = 'deleting' AND deleted_by = 'admin')`,
       )
-      .bind(id, `+${DELETE_DAYS} days`),
+      .bind(id),
     logged(db, admin, "Deleted", id, true),
     db.prepare("DELETE FROM invites WHERE account_id = ?1").bind(id),
   ]);

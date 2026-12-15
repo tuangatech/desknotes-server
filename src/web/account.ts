@@ -117,8 +117,8 @@ const dataSection = html`<section class="card split-card">
 
 const deleteSection = html`<section class="card danger-zone">
 <h2>Delete account</h2>
-<p class="soft small">Computers stop syncing at once. Your notes, backups and tokens are removed ${DELETE_DAYS} days later, and every
-copy is gone within 3 weeks. Until the removal you can sign in and cancel.</p>
+<p class="soft small">Computers stop syncing at once. Your account, notes, backups and tokens are removed ${DELETE_DAYS} days later.
+Until then you can sign in and cancel.</p>
 <form method="post" action="/account/delete" class="inline">
 <label>Type <strong>delete</strong> to confirm <input name="confirm" autocomplete="off" autocapitalize="off" required></label>
 <button class="danger">Delete account</button>

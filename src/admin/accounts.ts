@@ -143,7 +143,7 @@ function actionsFor(account: AdminAccount, own: boolean): Html[] {
   }
   actions.push(action(id, "Revoke all tokens", "revoke", "Every computer is disconnected."));
   if (!own && !byAdmin) {
-    actions.push(action(id, "Delete", "delete", "Removed after 14 days. They cannot cancel it.", "danger"));
+    actions.push(action(id, "Delete", "delete", "Removed by the next daily run. They cannot cancel it.", "danger"));
   }
   return actions;
 }

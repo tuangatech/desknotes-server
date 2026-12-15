@@ -594,7 +594,7 @@ npm run dev
 | Apply a new migration | `npm run migrate:local` |
 | Make a test account, or another token for one | `npm run seed -- test@example.com` |
 | Look into the database | `npx wrangler d1 execute desknotes --local --command "SELECT email, status FROM accounts"` |
-| Run the daily job now (`dev` starts with `--test-scheduled`) | `curl.exe "http://127.0.0.1:8099/cdn-cgi/local/scheduled"` |
+| Run the daily job now (`dev` starts with `--test-scheduled`) | `curl.exe "http://127.0.0.1:8099/cdn-cgi/handler/scheduled"` |
 | Start again with an empty database | stop the server, delete `.wrangler\state`, apply the migrations again |
 
 The commands above are for Windows PowerShell. On a Mac or Linux use `curl` and delete `.wrangler/state`. The scripts are in [`package.json`](../package.json).

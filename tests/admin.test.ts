@@ -144,6 +144,11 @@ describe("accounts", () => {
     const user = await signedUp();
     await act(boss, user.id, "delete");
     expect(await accountRow(user.id)).toMatchObject({ status: "deleting", deleted_by: "admin" });
+    // Nobody can cancel it, so it waits for nothing but the next daily run.
+    const due = await env.DB.prepare("SELECT delete_after <= datetime('now') AS due FROM accounts WHERE id = ?1")
+      .bind(user.id)
+      .first<number>("due");
+    expect(due).toBe(1);
     expect((await user.web("POST", "/account/delete/cancel")).status).toBe(403);
     await act(boss, user.id, "reactivate");
     expect(await accountRow(user.id)).toMatchObject({ status: "active", deleted_by: null, delete_after: null });

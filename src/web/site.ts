@@ -255,7 +255,7 @@ sitePages.get("/privacy", openToAll, async (c) => {
       ],
       [
         "Deleting",
-        html`<p>A deleted note is removed after ${deleted_days} days. A deleted account is removed after ${DELETE_DAYS} days, and every copy is gone within 3 weeks of your request. An account that never held any text and has not been seen for 90 days is removed.</p>`,
+        html`<p>A deleted note is removed after ${deleted_days} days. A deleted account is removed after ${DELETE_DAYS} days, and every copy, our backups included, is gone within 4 weeks of your request. An account that never held any text and has not been seen for 90 days is removed.</p>`,
       ],
       [
         "Sharing",
