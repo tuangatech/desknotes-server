@@ -98,7 +98,6 @@ const noteFrame = (main: boolean) => html`<div class="paper">
 <span id="progress" class="progress" hidden><span id="segments"></span><span id="tally"></span></span>
 <span id="editing" class="soft" hidden>Editing</span>
 <span class="push"></span>
-<a id="add" class="button icon" href="/notes/new" title="New note" aria-label="New note">${icon("plus")}</a>
 <button id="edit" type="button" class="icon" title="Edit the tasks" aria-label="Edit the tasks" hidden>${icon("pencil")}</button>
 <button id="done" type="button" class="icon" title="Finish editing" aria-label="Finish editing" hidden>${icon("check")}</button>
 <button id="colors" type="button" class="icon" title="Colour and more" aria-label="Colour and more" aria-expanded="false">${icon("palette")}</button>
@@ -117,6 +116,7 @@ ${main ? "" : html`<button id="delete" type="button" class="bad">${icon("trash")
 <textarea id="tasks" aria-label="Tasks, one a line" autocapitalize="sentences" hidden></textarea>
 <div id="limits" class="limits" hidden><span id="length"></span><span id="count"></span></div>
 <p id="status" role="status"></p>
+<a id="add" href="/notes/new" title="New note" aria-label="New note">${icon("plus")}</a>
 <dialog id="confirm">
 <form method="dialog">
 <h2>Delete this note?</h2>

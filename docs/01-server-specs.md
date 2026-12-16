@@ -429,7 +429,7 @@ Times are shown in the viewer's own time zone: the time of day for today, otherw
 
 ### 9.4 A note
 
-- The whole page is the note's paper. The header has **‹ Notes** (a back link, 44 px tall, its label shown at every width), **+** (a new note) and a palette button.
+- The whole page is the note's paper. The header has **‹ Notes** (a back link, 44 px tall, its label shown at every width) and a palette button. **+** (a new note) is a round button floating at the bottom left, as in the desktop app, with a darker shade when the pointer is over it; the text scrolls clear of it.
 - **The first line is the heading.** It is one plain-text editor, never HTML.
 - The palette button opens the **7 colours** (yellow, green, pink, purple, blue, gray, charcoal), **All notes** and **Delete…**. A note with no colour, or a name the page does not know, is blue. A colour picked before the note is first stored is sent after that save.
 - **Delete…** (not on `main`) asks first, and says that the note cannot be brought back here. It sends unsent text, then deletes and returns to the list.
@@ -451,7 +451,7 @@ A Focus is a short task list: one task a line. It has two views.
 
 **Showing** (the usual one)
 
-- The header: **All notes**, a bar with "2 of 4 done", **+** (a new Focus), a pencil and the palette button.
+- The header: **All notes**, a bar with "2 of 4 done", a pencil and the palette button. **+** (a new Focus) floats at the bottom left as on a note, and is hidden while the tasks are edited.
 - The task whose clock runs or is paused is at the top, with a large dial and the time left. The dial pauses it and goes on. The last tenth of the time is shown in red.
 - The other tasks are rows: a circle that marks the task done, its text, and a play button. A done task has a filled check and its text crossed out; pressing the check asks "Run this again?".
 - One clock runs at a time, over all Focus notes. At zero the task is ticked, and a sound plays if the page is open.
