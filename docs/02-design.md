@@ -434,13 +434,13 @@ It is `TEXT` and not `BLOB` because D1 gives a `BLOB` back as a JavaScript array
 ### 8.8 Checked before version 1.0
 
 - [ ] Second factor and offline backup codes on Cloudflare, GitHub and the mailbox.
-- [ ] `preview_urls` and `workers_dev` off in production; invocation logs off.
-- [ ] The two-account test covers every route.
-- [ ] No secret, account id or database id in git history.
-- [ ] The note key is in the password manager; an export of the database shows no note text or title; a weekly copy decrypts with that key (`scripts/check-export.mjs`).
+- [ ] `preview_urls` and `workers_dev` off in production; invocation logs off. *`preview_urls` and invocation logs are checked by `tests/config.test.ts`; `workers_dev` goes off with the domain (S6).*
+- [x] The two-account test covers every route (`tests/isolation.test.ts` compares its cases with the router's route list, so a new route without a case fails).
+- [x] No secret, account id or database id in git history: `npm run check-history`, clean on 2026-12-15 (24 commits). Run it again before the repository goes private and before the tag.
+- [ ] The note key is in the password manager *(yours)*; a weekly copy decrypts with that key (`npm run check-export`, run on a copy of production) *(yours)*. An export of the database shows no note text or title: checked on a staging export on 2026-12-15, none of nine known texts and titles found.
 - [ ] Access in front of `/admin`; a request without its header is refused.
-- [ ] **Sign out** ends the session on the server: a copied cookie fails afterwards.
-- [ ] The privacy page says what 8.6 says, and what location is kept.
+- [x] **Sign out** ends the session on the server: a copied cookie fails afterwards (`tests/sessions.test.ts`, 5 cases).
+- [ ] The privacy page says what 8.6 says, and what location is kept. *Phrases are checked by `tests/pages.test.ts`; your reading and approval is in S6.*
 
 What is not protected is listed in [spec section 11](01-server-specs.md#11-security-and-privacy).
 

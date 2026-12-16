@@ -16,7 +16,8 @@
     "invite": "node scripts/invite.mjs",
     "contract": "node scripts/contract.mjs",
     "export-backup": "node scripts/export-backup.mjs",
-    "check-export": "node --disable-warning=ExperimentalWarning scripts/check-export.mjs"
+    "check-export": "node --disable-warning=ExperimentalWarning scripts/check-export.mjs",
+    "check-history": "node scripts/check-history.mjs"
   },
   "devDependencies": {
     "@cloudflare/vitest-plugin": "^1.11.3",

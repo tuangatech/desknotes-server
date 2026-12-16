@@ -60,6 +60,16 @@ describe("what a page says about the service", () => {
     for (const word of ["Cloudflare", "North America", "city", "the law"]) expect(page).not.toContain(word);
   });
 
+  it("tells what is kept and who can read it, as design 8.6 and 4.4 say", async () => {
+    const page = await text(send("GET", "/privacy"));
+    expect(page).toContain("country and region of your latest visit");
+    expect(page).toContain("No IP address");
+    expect(page).toContain("whoever runs the service");
+    expect(page).toContain("<b>not</b> end-to-end encrypted");
+    expect(page).toContain("You can download everything");
+    expect(page).toContain("4 weeks");
+  });
+
   it("has a footer of links only", async () => {
     const page = await text(send("GET", "/guide"));
     const footer = /<footer>(.*?)<\/footer>/s.exec(page)![1]!;
