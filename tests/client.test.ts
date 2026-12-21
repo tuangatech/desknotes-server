@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { doneEdit, followed, focusCard, leftOf, reopenEdit, started, timeText, type Clocks } from "../client/clock";
 import { kindFor, openTarget } from "../src/notes/fixed";
 import { NoteSync, type Draft, type Reply, type Start } from "../client/sync";
-import { reminderCard, tasksOf } from "../client/tasks";
+import { MOST_MARKS, reminderCard, tasksOf } from "../client/tasks";
 import { changeBetween, moved } from "../client/text";
 
 beforeEach(() => vi.useFakeTimers());
@@ -270,10 +270,22 @@ describe("a Focus", () => {
     expect(kindFor("other", "reminder")).toBe("reminder");
   });
 
-  it("keeps to its limits while typing", () => {
-    const limits = { tasks: 2, chars: 5 };
+  it("limits the length of a task, and not how many there are", () => {
+    const limits = { chars: 5 };
     expect(FocusRules.limit("abcde", "abcdef", 6, limits).text).toBe("abcde");
-    expect(FocusRules.allowed("one\ntwo", "one\ntwo\nsix", limits)).toBe(false);
+    // Any number of tasks, from three to many.
+    const many = Array.from({ length: 40 }, (_, at) => `* [ ] t${at}`).join("\n");
+    expect(FocusRules.allowed("", many, { chars: 30 })).toBe(true);
+    expect(FocusRules.allowed("one\ntwo", "one\ntwo\nsix\nten", limits)).toBe(true);
+    // Without limits given, 40 characters.
+    expect(FocusRules.MAX_CHARS).toBe(40);
+    expect(FocusRules.allowed("", "x".repeat(40))).toBe(true);
+    expect(FocusRules.allowed("", "x".repeat(41))).toBe(false);
+  });
+
+  it("shows no dashes for a Focus of many tasks", () => {
+    const many = Array.from({ length: MOST_MARKS + 1 }, (_, at) => `* [ ] t${at}`).join("\n");
+    expect(focusCard(many, [])).toMatchObject({ title: "t0", done: 0, of: MOST_MARKS + 1 });
   });
 });
 

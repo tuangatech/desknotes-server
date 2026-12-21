@@ -19,8 +19,8 @@ declare var NoteList: {
   toggleAction(text: string, pos: number): ListEdit | null;
 };
 
-/** How many tasks a Focus holds, and how many characters each. */
-type FocusLimits = { tasks: number; chars: number };
+/** How many characters a task of a Focus holds. */
+type FocusLimits = { chars: number };
 
 declare var FocusRules: {
   /** The length of each task: a line with something left after its marker. */

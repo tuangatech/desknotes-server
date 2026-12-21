@@ -202,8 +202,6 @@ ul.rows .confirm { margin: 0; }
 .paper-pink { background: #ffe6f2; }
 .paper-purple { background: #f1e7ff; }
 .paper-blue { background: #d8efff; }
-.dots { position: absolute; isolation: isolate; }
-.dots::before { content: ""; position: absolute; inset: 0; z-index: -1; background: #9ecbf2; -webkit-mask: url("/focus-dots.svg") repeat; mask: url("/focus-dots.svg") repeat; }
 .guide { display: flex; flex-wrap: wrap; gap: 32px; max-width: 940px; margin: 0 auto; padding: 32px 14px; }
 .guide aside { flex: 1 1 200px; max-width: 240px; }
 .guide aside ul { padding: 0; list-style: none; }
@@ -286,7 +284,6 @@ ul.cards { display: flex; flex-direction: column; gap: 10px; margin: 0; padding:
 .note-card .done-of i { width: 11px; height: 4px; border-radius: 2px; background: color-mix(in srgb, currentColor 25%, transparent); }
 .note-card .done-of i.on { background: currentColor; }
 .note-card .tag { margin-left: auto; padding: 0 8px; border-radius: 5px; background: color-mix(in srgb, var(--tint) 15%, transparent); color: var(--tint); font-weight: 700; }
-.note-card[data-kind="focus"]::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; background: var(--dots); -webkit-mask: url("/focus-dots.svg") repeat; mask: url("/focus-dots.svg") repeat; }
 .started { margin: 18px 0 0; }
 .started .steps li { margin-bottom: 6px; }
 .count { margin: 0; padding-top: 18px; text-align: center; font-size: 0.85rem; }
@@ -298,7 +295,7 @@ li.none { list-style: none; }
   --paper: #d8efff;
   --edge: #b0dcff;
   --tint: #1f6fbd;
-  --dots: #9ecbf2;
+ 
   --field: #ffffff;
   --ink: #1f2d3d;
   --soft: #4d647c;
@@ -306,12 +303,12 @@ li.none { list-style: none; }
   --bad: #a32d2d;
   --btn: rgb(31 45 61 / 8%);
 }
-[data-color="yellow"]:is(.note-card, [data-layout="paper"]) { --paper: #fff7c6; --edge: #f4e173; --tint: #8a5d00; --dots: #ecd65c; }
-[data-color="green"]:is(.note-card, [data-layout="paper"]) { --paper: #e2f6dc; --edge: #b4dca9; --tint: #24703c; --dots: #a3d395; }
-[data-color="pink"]:is(.note-card, [data-layout="paper"]) { --paper: #ffe6f2; --edge: #f7bbda; --tint: #a92f66; --dots: #f2a8cf; }
-[data-color="purple"]:is(.note-card, [data-layout="paper"]) { --paper: #f1e7ff; --edge: #d6c3f6; --tint: #6b42c8; --dots: #c8aef2; }
-[data-color="gray"]:is(.note-card, [data-layout="paper"]) { --paper: #f1f1f1; --edge: #d2d2d2; --tint: #4b525e; --dots: #c4c4c4; }
-[data-color="charcoal"]:is(.note-card, [data-layout="paper"]) { --paper: #4a4a4a; --edge: #2c2c2c; --tint: #b7a0ff; --dots: #6e6e6e; --field: #3d3d3d; --ink: #f5f5f5; --soft: #c8c8c8; --on: #221a3d; --bad: #ffa3a3; --btn: rgb(255 255 255 / 12%); }
+[data-color="yellow"]:is(.note-card, [data-layout="paper"]) { --paper: #fff7c6; --edge: #f4e173; --tint: #8a5d00; }
+[data-color="green"]:is(.note-card, [data-layout="paper"]) { --paper: #e2f6dc; --edge: #b4dca9; --tint: #24703c; }
+[data-color="pink"]:is(.note-card, [data-layout="paper"]) { --paper: #ffe6f2; --edge: #f7bbda; --tint: #a92f66; }
+[data-color="purple"]:is(.note-card, [data-layout="paper"]) { --paper: #f1e7ff; --edge: #d6c3f6; --tint: #6b42c8; }
+[data-color="gray"]:is(.note-card, [data-layout="paper"]) { --paper: #f1f1f1; --edge: #d2d2d2; --tint: #4b525e; }
+[data-color="charcoal"]:is(.note-card, [data-layout="paper"]) { --paper: #4a4a4a; --edge: #2c2c2c; --tint: #b7a0ff; --field: #3d3d3d; --ink: #f5f5f5; --soft: #c8c8c8; --on: #221a3d; --bad: #ffa3a3; --btn: rgb(255 255 255 / 12%); }
 [data-layout="paper"] { --accent: var(--tint); }
 :is([data-layout="paper"], .note-card)[data-kind="focus"] { --paper: #e8f5ff; }
 :is([data-layout="paper"], .note-card)[data-kind="focus"][data-color="yellow"] { --paper: #fffbe0; }
@@ -325,7 +322,6 @@ li.none { list-style: none; }
 [data-layout="paper"] body { height: 100vh; height: 100dvh; min-height: 0; background: var(--band); color: var(--ink); }
 [data-layout="paper"] main { display: flex; flex-direction: column; min-height: 0; align-items: center; padding: 24px; }
 .paper { position: relative; isolation: isolate; display: flex; flex: 1; flex-direction: column; width: min(600px, 100%); min-height: 0; overflow: hidden; border: 1px solid var(--edge); border-radius: 16px; background: var(--paper); box-shadow: 0 10px 34px rgb(0 0 0 / 16%); }
-[data-kind="focus"] .paper::before { content: ""; position: absolute; inset: 0; z-index: -1; background: var(--dots); opacity: 0.75; -webkit-mask: url("/focus-dots.svg") repeat; mask: url("/focus-dots.svg") repeat; }
 @media (max-width: 640px) {
   [data-layout="paper"] body { background: var(--paper); }
   [data-layout="paper"] main { padding: 0; }

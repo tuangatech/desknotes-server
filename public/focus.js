@@ -2,8 +2,7 @@
 // Pure functions, no DOM. The desktop app holds an unchanged copy: fix a rule here, then copy.
 // A plain script, not a module, so that the app can load it as it is.
 (function (root) {
-  const MAX_TASKS = 3;
-  const MAX_CHARS = 30;
+  const MAX_CHARS = 40;
   // Indentation, then perhaps a bullet or number, then perhaps a checkbox: none of it counts towards a task's length
   const MARKER = /^[ \t]*(?:(?:[-*•]|\d{1,3}[.)]) )?(?:\[[ xX]\](?: |$))?/;
   const LONGEST_PASTE = 500;  // characters of one insert that are tried; far more than a Focus holds
@@ -18,11 +17,10 @@
     return found;
   }
 
-  /** True when `after` breaks no limit more than `before` already did: longer text from elsewhere may only be shortened or ticked. */
+  /** True when `after` breaks no limit more than `before` already did: longer text from elsewhere may only be shortened or ticked. A Focus holds any number of tasks; only a task's length is limited. */
   function allowed(before, after, limits) {
-    const { tasks = MAX_TASKS, chars = MAX_CHARS } = limits || {};
+    const { chars = MAX_CHARS } = limits || {};
     const was = taskLengths(before), now = taskLengths(after);
-    if (now.length > Math.max(tasks, was.length)) return false;
     const tooLong = list => list.filter(n => n > chars).sort((a, b) => b - a);
     const old = tooLong(was);
     return tooLong(now).every((n, i) => i < old.length && n <= old[i]);
@@ -52,6 +50,6 @@
     return { text: before, caret: before.length - tail };  // e.g. Backspace that would join two lines into one too long
   }
 
-  const api = { taskLengths, allowed, limit, MAX_TASKS, MAX_CHARS };
+  const api = { taskLengths, allowed, limit, MAX_CHARS };
   root.FocusRules = api;
 })(globalThis);

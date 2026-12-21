@@ -17,13 +17,11 @@ import {
   timeText,
 } from "./clock";
 import { el, make } from "./dom";
-import { lengthAt, type Task, tasksOf } from "./tasks";
+import { lengthAt, MOST_MARKS, type Task, tasksOf } from "./tasks";
 
 /** A task's time, and the limits of a Focus, set for the account. */
-export type FocusSettings = { minutes: number; tasks: number; chars: number };
+export type FocusSettings = { minutes: number; chars: number };
 
-/** Past this many tasks, from elsewhere, the header counts them without a mark for each. */
-const MOST_SEGMENTS = 8;
 /** How often a running clock is drawn. */
 const TICK_MS = 250;
 
@@ -94,7 +92,7 @@ export function focusView({ uid, settings, load, save, onInput }: FocusOptions):
   const cards = el("#focus");
   const editButton = el<HTMLButtonElement>("#edit");
   const doneButton = el<HTMLButtonElement>("#done");
-  const limits = { tasks: settings.tasks, chars: settings.chars };
+  const limits = { chars: settings.chars };
   const taskMs = settings.minutes * 60 * 1000;
   let editing = false;
   /** How many tasks there were when the clocks were last matched. */
@@ -280,7 +278,7 @@ export function focusView({ uid, settings, load, save, onInput }: FocusOptions):
     const done = tasks.filter((task) => task.done).length;
     el("#progress").hidden = editing || tasks.length === 0;
     el("#tally").textContent = `${done} of ${tasks.length} done`;
-    const marks = tasks.length > MOST_SEGMENTS ? 0 : tasks.length;
+    const marks = tasks.length > MOST_MARKS ? 0 : tasks.length;
     el("#segments").replaceChildren(...Array.from({ length: marks }, (_, at) => make("i", at < done ? "on" : "")));
   }
 
@@ -291,8 +289,7 @@ export function focusView({ uid, settings, load, save, onInput }: FocusOptions):
     const count = el("#count");
     length.textContent = `${here} / ${limits.chars}`;
     length.classList.toggle("over", here > limits.chars);
-    count.textContent = `${tasks} / ${limits.tasks} tasks`;
-    count.classList.toggle("over", tasks > limits.tasks);
+    count.textContent = `${tasks} ${tasks === 1 ? "task" : "tasks"}`;
   }
 
   function draw(): void {

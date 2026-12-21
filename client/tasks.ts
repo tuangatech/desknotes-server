@@ -9,6 +9,9 @@ export interface Task {
   done: boolean;
 }
 
+/** Past this many tasks, the header and the card count them without a mark for each. */
+export const MOST_MARKS = 8;
+
 export function tasksOf(text: string): Task[] {
   return text.split("\n").flatMap((line, index) => {
     const [length] = FocusRules.taskLengths(line);

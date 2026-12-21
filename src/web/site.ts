@@ -34,7 +34,7 @@ const connectSteps = [
 /** A drawing of three small windows on a desktop. */
 const picture = html`<div class="desk" role="img" aria-label="Three small note windows on a desktop">
 <div class="win one paper-yellow"><b>Việc cần làm 😎</b>* [x] Renew the passport<br>* [ ] Book the train<br>* [ ] Call the dentist<br><br>🍔 Hà Đà, Friday noon</div>
-<div class="win two paper-blue dots"><div class="clock"><span class="ring"></span><div><b>Plan the trip</b><small>14:31 left</small></div></div><div class="list"><s>Water the plants</s><br>Reply to Lan</div></div>
+<div class="win two paper-blue"><div class="clock"><span class="ring"></span><div><b>Plan the trip</b><small>14:31 left</small></div></div><div class="list"><s>Water the plants</s><br>Reply to Lan</div></div>
 <div class="win three paper-green"><b>Recipes to try</b>- Lemon rice<br>- Tofu with basil</div>
 </div>`;
 
@@ -42,7 +42,7 @@ const FEATURES = [
   ["yellow", "Stays on top", "Small windows that sit over your work."],
   ["blue", "Same everywhere", "Every computer, and the web page on your phone."],
   ["green", "Lists and checkboxes", "Lists continue on Enter. Tap [ ] to tick."],
-  ["purple", "Focus", "Three tasks, one countdown, nothing else."],
+  ["purple", "Focus", "A task list with a countdown, nothing else."],
   ["pink", "Replaced text is kept", "What a save overwrites stays in your download for a while."],
 ] as const;
 
@@ -194,7 +194,8 @@ ${topic(
 ${topic(
   "focus",
   html`<p>A Focus is a short task list, one task a line. The pencil edits the tasks; the play button starts a task’s clock. One clock runs at a time, and at zero the task is ticked.</p>
-<p>The task time, the number of tasks and their length are set on <a href="/account">your account page</a> or in the app. A clock stays on the device that started it.</p>`,
+<p>A Focus has no limit on tasks. The task time and the length of a task are set on <a href="/account">your account page</a> or in the app. A clock stays on the device that started it.</p>
+<p>There is one Focus and one Reminders. Open them from <strong>New</strong> in All notes.</p>`,
 )}
 ${topic(
   "reminders",

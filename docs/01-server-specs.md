@@ -27,7 +27,7 @@ DeskNotes Community keeps small notes on your screen. People are invited, instal
 | Sign-in | Invite-only: an account key for the web page, a token for each computer. The server holds no passwords and sends no email. Google sign-in is version 2.0 (section 19) |
 | Connecting the app | Paste a token from the account page |
 | Notes | Up to **7** per account that are not deleted (admin setting). The first non-blank line is the title |
-| Kinds | `note`, `focus` (a short task list with clocks) or `reminder` (a list the desktop app rings). Set when the note is made, never changed. The server never reads the times of a Reminder, and rings nothing |
+| Kinds | `note`, `focus` (a task list with clocks, no limit on tasks) or `reminder` (a list the desktop app rings). Set when the note is made, never changed. The server never reads the times of a Reminder, and rings nothing |
 | Colour | One name per note, shared by all of the user's computers |
 | Format | Plain text, any Unicode, at most **20 000** characters a note (admin setting). Never rendered as HTML or markdown |
 | Concurrent edits | **Last save wins.** The text it replaces is kept as a backup |
@@ -186,7 +186,7 @@ The schema is in the [design, section 5](02-design.md#5-data-model). These rules
 | `PUT /api/v1/notes/{uid}` | `{content, base_version, device, kind?}` | `200 {version, updated_at, conflict, backup_id}` |
 | `PATCH /api/v1/notes/{uid}` | `{color}` | `200 {color}` |
 | `DELETE /api/v1/notes/{uid}` | nothing | `200 {"deleted": true}` |
-| `PUT /api/v1/focus` | `{minutes, tasks, chars}` | `200 {minutes, tasks, chars}` |
+| `PUT /api/v1/focus` | `{minutes, chars}` | `200 {minutes, chars}` |
 
 **The list** holds the notes that are not deleted, newest change first.
 
@@ -194,7 +194,7 @@ The schema is in the [design, section 5](02-design.md#5-data-model). These rules
 |---|---|
 | `account` | The account's id. The app uses it to notice that a token belongs to another account |
 | `client` | Settings for the app (section 8.3) |
-| `focus` | The account's Focus settings, `{minutes, tasks, chars}` (section 9.5), always all three |
+| `focus` | The account's Focus settings, `{minutes, chars}` (section 9.5), always both |
 | `title` | First non-blank line, whitespace collapsed, cut to 60 characters (`…` as the last), or `""`. Worked out when the text is saved |
 | `color`, `kind` | On every entry; `color` is a string or `null` |
 
@@ -240,7 +240,7 @@ A save never fails because of another device.
 
 `color` is 1 to 20 lowercase letters `a-z`; anything else, `null` included, is `422`. The server keeps no palette. A colour change is **not an edit**: `version`, `updated_at`, `device`, list order and backups stay. Deleted note: `410`. Unknown uid: `404`, and nothing is created.
 
-`PUT /api/v1/focus` needs all three values, each one of the choices of section 9.5, or it is `422`. It takes the headers and `Origin` rule of the other `PUT`s, and counts as a write.
+`PUT /api/v1/focus` needs both values, each one of the choices of section 9.5, or it is `422`. A `tasks` sent by an older client is accepted and ignored: a Focus has no limit on tasks. It takes the headers and `Origin` rule of the other `PUT`s, and counts as a write.
 
 Delete is a soft delete. Repeating it, or naming an unknown uid, also answers `200`, so a lost reply can be retried. `main`: `403`. Nothing removes a note for good on request: the daily job does, after `deleted_days` (section 12).
 
@@ -424,7 +424,7 @@ Times are shown in the viewer's own time zone: the time of day for today, otherw
 - A header: **Notes**, **+ New** (**New note**, **Focus** and **Reminders**; only **New note** is stopped by the note limit). **Focus** and **Reminders** open the fixed note of that kind. If there is none, but an older one of that kind exists, they open the one changed last; otherwise they open the fixed note, which the first text typed makes and a person icon that opens `/account`.
 - One column of cards, each in its note's colour. **`main` is first**, marked **Main**; the others follow, newest change first.
 - A note's card shows its title and time.
-- A Focus card has a dotted paper. It shows the task it is at (the one whose clock runs or is paused, else the first not done, else "All done"), the time, and a bar with "2 of 4".
+- A Focus card has no pattern. It shows the task it is at (the one whose clock runs or is paused, else the first not done, else "All done"), the time, and "2 of 4" with a bar of marks (no bar above 8 tasks).
 - A Reminder card shows its first line not ticked, as written with its time in brackets, else **All done**; **New reminder** while it has no line. No count and no bar: a repeating reminder (`[Tue Thu 3pm] Standup`) is never ticked.
 - A card with text not yet sent says **Not saved**.
 - The limit is not shown while there is room. At the limit **New** is gone, and one line under the cards says why: delete a note to make another.
@@ -449,11 +449,11 @@ Times are shown in the viewer's own time zone: the time of day for today, otherw
 
 ### 9.5 A Focus
 
-A Focus is a short task list: one task a line. It has two views.
+A Focus is a task list: one task a line, as many as you like; only the length of a task is limited. It has no pattern on its paper, and one Focus is the account's own (the note `focus`, section 4.4). It has two views.
 
 **Showing** (the usual one)
 
-- The header: **All notes**, a bar with "2 of 4 done", a pencil and the palette button. **+** (a new note) floats at the bottom left as on a note, and is hidden while the tasks are edited.
+- The header: **All notes**, "2 of 4 done" with a bar of marks, one for each task, up to 8 tasks (more, and the count alone), a pencil and the palette button. **+** (a new note) floats at the bottom left as on a note, and is hidden while the tasks are edited.
 - The task whose clock runs or is paused is at the top, with a large dial and the time left. The dial pauses it and goes on. The last tenth of the time is shown in red.
 - The other tasks are rows: a circle that marks the task done, its text, and a play button. A done task has a filled check and its text crossed out; pressing the check asks "Run this again?".
 - One clock runs at a time, over all Focus notes. At zero the task is ticked, and a sound plays if the page is open.
@@ -461,7 +461,7 @@ A Focus is a short task list: one task a line. It has two views.
 
 **Editing** (the pencil; a new Focus starts in it)
 
-- The tasks as plain text, with the length of the current line and the number of tasks: "25 / 30", "4 / 4 tasks". The check button or Esc finishes.
+- The tasks as plain text, with the length of the current line and the number of tasks: "25 / 40", "4 tasks". The check button or Esc finishes.
 - Typing and pasting stop at the limits (`focus.js`). Text that is already longer, from elsewhere, may be shortened or ticked, never cut.
 
 **Clocks are kept in the browser** that started them, under the account id, and removed on signing out. They are not sent to the server, so a task started on a phone does not show as running on a computer. A clock is worked out from its end time, so it is right after the phone was locked; a task whose time ran out is ticked when its Focus is next on screen.
@@ -471,10 +471,9 @@ A Focus is a short task list: one task a line. It has two views.
 | Setting | Choices | Default |
 |---|---|---|
 | Task time | 10, 15, 20, 30 minutes | 20 |
-| Tasks in a Focus | 3, 4, 5 | 3 |
-| Characters in a task | 20, 30, 40 | 30 |
+| Characters in a task | 30, 40, 50 | 40 |
 
-A change reaches other devices the next time they read the list. A new time is for clocks not yet started: a running or paused one keeps its length. A lower limit cuts no text. The server stores these and never applies them to a note's text.
+A change reaches other devices the next time they read the list. A new time is for clocks not yet started: a running or paused one keeps its length. A lower limit cuts no text. A length chosen before 30, 40 and 50 became the choices (20) is taken as the default, 40. The server stores these and never applies them to a note's text.
 
 **On an iPhone:** a web app manifest and `apple-touch-icon` for **Add to Home Screen**. The page does not open without a signal (no service worker in version 1).
 

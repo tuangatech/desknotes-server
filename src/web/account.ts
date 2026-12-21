@@ -67,7 +67,6 @@ ${
 
 const FOCUS_LABELS: [keyof FocusSettings, string, string][] = [
   ["minutes", "Task time", " minutes"],
-  ["tasks", "Tasks in a Focus", ""],
   ["chars", "Characters in a task", ""],
 ];
 
@@ -77,7 +76,7 @@ function focusSection(settings: FocusSettings): Html {
 <h2>Focus</h2>
 <p class="soft small">The same on all your computers and phones.</p>
 <form method="post" action="/account/focus">
-<div class="grid three">${FOCUS_LABELS.map(
+<div class="grid two">${FOCUS_LABELS.map(
     ([name, label, unit]) => html`<label>${label} <select name="${name}">${FOCUS_CHOICES[name].map(
       (value) => html`<option value="${value}"${value === settings[name] ? raw(" selected") : ""}>${value}${unit}</option>`,
     )}</select></label>`,

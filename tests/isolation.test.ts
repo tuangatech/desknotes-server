@@ -73,7 +73,7 @@ const CASES: Record<string, (alice: User, bob: User) => Promise<void>> = {
   },
 
   async "PUT /api/v1/focus"(alice, bob) {
-    const settings = { minutes: 10, tasks: 5, chars: 40 };
+    const settings = { minutes: 10, chars: 50 };
     const reply = await bob.call("PUT", "/api/v1/focus", { json: { ...settings, account_id: alice.id } });
     expect(await reply.json()).toEqual(settings);
   },
@@ -170,7 +170,7 @@ const CASES: Record<string, (alice: User, bob: User) => Promise<void>> = {
   },
 
   async "POST /account/focus"(alice, bob) {
-    const form = { minutes: "10", tasks: "5", chars: "40", account: alice.id };
+    const form = { minutes: "10", chars: "50", account: alice.id };
     expect((await bob.web("POST", "/account/focus", { form })).status).toBe(303);
   },
 
