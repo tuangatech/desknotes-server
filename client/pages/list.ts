@@ -3,6 +3,7 @@
 
 import { titleOf } from "../../src/notes/text";
 import { focusCard } from "../clock";
+import { reminderCard } from "../tasks";
 import { el, make, pageData, when } from "../dom";
 import { sendDrafts } from "../leftover";
 import { connect, quietReload } from "../server";
@@ -14,7 +15,7 @@ interface Listed {
   version: number;
   updated_at: string | null;
   color: string | null;
-  kind: "note" | "focus";
+  kind: "note" | "focus" | "reminder";
 }
 
 interface Data {
@@ -23,7 +24,7 @@ interface Data {
   maxNoteChars: number;
   focus: unknown;
   notes: Listed[];
-  /** The text of each Focus, by uid. */
+  /** The text of each Focus and Reminder, by uid. */
   texts: Record<string, string>;
 }
 
@@ -44,7 +45,7 @@ const shown = signature(data.maxNotes, data.maxNoteChars, data.focus, data.notes
 
 function card(note: Listed, unsent: string | undefined): HTMLElement {
   const link = make("a", "");
-  link.href = `/notes/${note.uid}${note.version === 0 && note.kind === "focus" ? "?kind=focus" : ""}`;
+  link.href = `/notes/${note.uid}${note.version === 0 && note.kind !== "note" ? `?kind=${note.kind}` : ""}`;
   const title = make("span", "title");
   const meta = make("span", "meta");
   meta.append(unsent === undefined ? when(note.updated_at) : make("span", "badge warn", "Not saved"));
@@ -61,6 +62,9 @@ function card(note: Listed, unsent: string | undefined): HTMLElement {
       meta.append(make("span", "done-of", dashes, `${done} of ${of}`));
     }
     meta.append(make("span", "sr", "Focus"));
+  } else if (note.kind === "reminder") {
+    title.textContent = reminderCard(unsent ?? data.texts[note.uid] ?? "");
+    meta.append(make("span", "sr", "Reminder"));
   } else {
     title.textContent = (unsent === undefined ? note.title : titleOf(unsent)) || "New note";
   }

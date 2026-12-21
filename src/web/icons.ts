@@ -14,6 +14,7 @@ const PATHS = {
   trash: "M5 7h14M10 7V5h4v2M7 7l1 12.500h8L17 7",
   note: "M6 3.500h8.500L19 8v12.500H6zM14 3.500v5h5M9 12.500h7M9 16h5",
   play: "M8 5l11 7-11 7z",
+  bell: "M6 16v-5a6 6 0 0 1 12 0v5l1.500 2h-15zM10 20.500a2 2 0 0 0 4 0",
 };
 
 export const icon = (name: keyof typeof PATHS) =>

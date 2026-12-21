@@ -146,6 +146,7 @@ const TOPICS = [
   ["iphone", "Add to an iPhone home screen"],
   ["lists", "Lists and checkboxes"],
   ["focus", "Focus"],
+  ["reminders", "Reminders"],
   ["text", "Replaced or deleted text"],
   ["update", "“My note did not update”"],
   ["token", "“Token refused”"],
@@ -194,6 +195,11 @@ ${topic(
   "focus",
   html`<p>A Focus is a short task list, one task a line. The pencil edits the tasks; the play button starts a task’s clock. One clock runs at a time, and at zero the task is ticked.</p>
 <p>The task time, the number of tasks and their length are set on <a href="/account">your account page</a> or in the app. A clock stays on the device that started it.</p>`,
+)}
+${topic(
+  "reminders",
+  html`<p>A Reminder is a list, one reminder on each line, that starts with its time in brackets: <code>[3pm] Call Sam</code> or <code>[Tue Thu 3pm] Standup</code>. The desktop app rings it at that time.</p>
+<p>The web page only shows and edits the text. Nothing rings in a browser or on a phone.</p>`,
 )}
 ${topic(
   "text",

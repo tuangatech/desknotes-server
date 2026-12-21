@@ -1,7 +1,7 @@
 // src/api/input.ts
 // Checks what a client sends (spec 6.1 and 6.4). Nothing here reaches the database unchecked.
 
-import type { Kind } from "../db/notes";
+import { KINDS, type Kind } from "../db/notes";
 import type { Save } from "../db/save";
 import { normalizeNewlines } from "../notes/text";
 
@@ -35,7 +35,7 @@ function parseDevice(device: unknown): string | null {
   return device.replace(/[^A-Za-z0-9 ._-]/g, "").slice(0, DEVICE_CHARS) || null;
 }
 
-const isKind = (value: unknown): value is Kind => value === "note" || value === "focus";
+const isKind = (value: unknown): value is Kind => (KINDS as readonly unknown[]).includes(value);
 
 /** The body of a PUT, or the name of the field that is wrong. */
 export function parseSave(uid: string, body: Record<string, unknown> | null): Save | { invalid: string } {

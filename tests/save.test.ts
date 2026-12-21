@@ -162,6 +162,17 @@ describe("kind and device", () => {
     expect((await (await user.read("main")).json<Read>()).kind).toBe("note");
   });
 
+  it("takes a Reminder as a kind of its own, with the same rules", async () => {
+    const user = await newAccount();
+    await user.put("r", "[3pm] Call Sam", 0, { kind: "reminder" });
+    await user.put("r", "[3pm] Call Sam\n[Tue Thu 3pm] Standup", 1, { kind: "note" });
+    expect((await (await user.read("r")).json<Read>()).kind).toBe("reminder");
+    await user.put("main", "text", 1, { kind: "reminder" });
+    expect((await (await user.read("main")).json<Read>()).kind).toBe("note");
+    const list = await (await user.list()).json<{ notes: { uid: string; kind: string }[] }>();
+    expect(list.notes.find((note) => note.uid === "r")?.kind).toBe("reminder");
+  });
+
   it("reduces the device to what it may hold", async () => {
     const user = await newAccount();
     await user.put("a", "text", 0, { device: "<b>Tuan's_Mac-2.local</b> ".repeat(3) });

@@ -274,6 +274,8 @@ main:has(> .list) { display: flex; flex-direction: column; }
 .chip { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; background: #d8efff; color: #1f6fbd; }
 .chip.focus { background: #eee5ff; color: #6b42c8; }
 .chip.focus svg.i { fill: currentColor; }
+.chip.reminder { background: #ffe9d6; color: #b25a00; }
+.paper .hint { flex: none; margin: 0 18px 6px; font-size: 0.85rem; color: var(--soft); }
 ul.cards { display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 0; list-style: none; }
 .note-card { position: relative; isolation: isolate; border-radius: 13px; background: var(--paper); color: var(--ink); }
 .note-card a { display: flex; flex-direction: column; gap: 5px; padding: 13px 16px 12px; border-radius: inherit; color: inherit; text-decoration: none; }

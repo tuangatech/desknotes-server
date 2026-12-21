@@ -6,7 +6,7 @@ import type { Clocks } from "./clock";
 import type { Draft } from "./sync";
 
 export interface StoredDraft extends Draft {
-  kind: "note" | "focus";
+  kind: "note" | "focus" | "reminder";
   /** A colour picked before the note was first stored. */
   color: string | null;
 }
@@ -45,7 +45,7 @@ function asDraft(value: unknown): StoredDraft | null {
   return {
     text: draft.text,
     base: draft.base!,
-    kind: draft.kind === "focus" ? "focus" : "note",
+    kind: draft.kind === "focus" || draft.kind === "reminder" ? draft.kind : "note",
     color: typeof draft.color === "string" ? draft.color : null,
   };
 }

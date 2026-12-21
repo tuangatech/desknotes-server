@@ -6,7 +6,7 @@ import { html } from "hono/html";
 import { validUid } from "../api/input";
 import { noteCipher } from "../db/crypto";
 import { focusOf } from "../db/focus";
-import { focusTexts, listNotes, readNote, type Store } from "../db/notes";
+import { itemTexts, listNotes, readNote, type Kind, type Store } from "../db/notes";
 import { loadSettings } from "../db/settings";
 import { hasConnected } from "../db/tokens";
 import type { AppEnv } from "../http/env";
@@ -18,6 +18,9 @@ import { message, page, redirect } from "./page";
 const COLORS = ["yellow", "green", "pink", "purple", "blue", "gray", "charcoal"] as const;
 
 const store = (env: Env): Store => ({ db: env.DB, cipher: noteCipher(env) });
+
+/** What an untitled note of each kind is called. */
+const LABELS: Record<Kind, string> = { note: "Note", focus: "Focus", reminder: "Reminder" };
 
 const colorOf = (color: string | null) => (COLORS as readonly string[]).find((name) => name === color) ?? "blue";
 
@@ -39,7 +42,7 @@ notePages.get("/", signedIn("active"), async (c) => {
   const db = store(c.env);
   const [list, texts, settings, connected] = await Promise.all([
     listNotes(account, db),
-    focusTexts(account, db),
+    itemTexts(account, db),
     loadSettings(c.env.DB),
     hasConnected(c.env.DB, account),
   ]);
@@ -54,6 +57,7 @@ notePages.get("/", signedIn("active"), async (c) => {
 <div class="menu">
 <a href="/notes/new"><span class="chip">${icon("note")}</span> New note</a>
 <a href="/notes/new?kind=focus"><span class="chip focus">${icon("play")}</span> New focus</a>
+<a href="/notes/new?kind=reminder"><span class="chip reminder">${icon("bell")}</span> New reminder</a>
 </div>
 </details>
 <a class="button icon" href="/account" title="Account" aria-label="Account">${icon("person")}</a>
@@ -87,9 +91,13 @@ ${connected ? "" : getStarted}
 });
 
 // Nothing is stored until something is typed.
-notePages.get("/new", signedIn("active"), (c) =>
-  redirect(`/notes/${crypto.randomUUID()}${c.req.query("kind") === "focus" ? "?kind=focus" : ""}`),
-);
+/** The kind a link asks for: a Note unless it says otherwise. */
+const askedKind = (query: string | undefined): Kind => (query === "focus" || query === "reminder" ? query : "note");
+
+notePages.get("/new", signedIn("active"), (c) => {
+  const kind = askedKind(c.req.query("kind"));
+  return redirect(`/notes/${crypto.randomUUID()}${kind === "note" ? "" : `?kind=${kind}`}`);
+});
 
 /** The header, the editors and the menu of one note or Focus: the script fills them. */
 const noteFrame = (main: boolean) => html`<div class="paper">
@@ -112,6 +120,7 @@ ${main ? "" : html`<button id="delete" type="button" class="bad">${icon("trash")
 <p id="gone" class="notice" hidden>This note was deleted. It cannot be edited.</p>
 <p id="conflict" class="notice" hidden>Another device had changed this note. Its text was replaced, and is kept for a while and included in Download my data. <button type="button">OK</button></p>
 <div id="rich" hidden></div>
+<p id="hint" class="hint" hidden>One reminder on each line, like [3pm] Call Sam or [Tue Thu 3pm] Standup. They ring in the desktop app, not here.</p>
 <div id="focus" hidden></div>
 <textarea id="tasks" aria-label="Tasks, one a line" autocapitalize="sentences" hidden></textarea>
 <div id="limits" class="limits" hidden><span id="length"></span><span id="count"></span></div>
@@ -136,14 +145,14 @@ notePages.get("/:uid", signedIn("active"), async (c) => {
     loadSettings(c.env.DB),
     focusOf(c.env.DB, account),
   ]);
-  const kind = note?.kind ?? (c.req.query("kind") === "focus" && uid !== "main" ? "focus" : "note");
+  const kind = note?.kind ?? (uid === "main" ? "note" : askedKind(c.req.query("kind")));
   const color = colorOf(note?.color ?? null);
   // A deleted note's text is not shown: there are no pages for deleted notes.
   const content = note && !note.deleted ? await note.content() : "";
   const nonce = crypto.getRandomValues(new Uint8Array(16)).toBase64();
   c.set("styleNonce", nonce);
-  const title = kind === "focus" ? titleOf(content).replace(/^\[[ x]\]\s*/i, "") : titleOf(content);
-  return page(c, title || (kind === "focus" ? "Focus" : "Note"), noteFrame(uid === "main"), {
+  const title = kind === "note" ? titleOf(content) : titleOf(content).replace(/^\[[ x]\]\s*/i, "");
+  return page(c, title || LABELS[kind], noteFrame(uid === "main"), {
     nav: "none",
     layout: "paper",
     color,

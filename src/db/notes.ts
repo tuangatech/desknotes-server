@@ -14,7 +14,9 @@ export interface Store {
   cipher: NoteCipher;
 }
 
-export type Kind = "note" | "focus";
+/** Checked in code, not by the database, so that another kind needs no migration (spec 4.2). */
+export const KINDS = ["note", "focus", "reminder"] as const;
+export type Kind = (typeof KINDS)[number];
 
 export interface ListedNote {
   uid: string;
@@ -153,10 +155,10 @@ export async function deleteNote(
   return "ok";
 }
 
-/** The text of every Focus that is not deleted, by uid: the list page draws its cards from it. */
-export async function focusTexts(account: AccountId, { db, cipher }: Store): Promise<Record<string, string>> {
+/** The text of every Focus and Reminder that is not deleted, by uid: the list page draws its cards from it. */
+export async function itemTexts(account: AccountId, { db, cipher }: Store): Promise<Record<string, string>> {
   const { results } = await db
-    .prepare("SELECT uid, content FROM notes WHERE account_id = ?1 AND kind = 'focus' AND deleted_at IS NULL")
+    .prepare("SELECT uid, content FROM notes WHERE account_id = ?1 AND kind IN ('focus', 'reminder') AND deleted_at IS NULL")
     .bind(account)
     .all<{ uid: string; content: string }>();
   return Object.fromEntries(

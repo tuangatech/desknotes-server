@@ -121,6 +121,12 @@ async function checks() {
   check("reading it", read.body?.content === "- [ ] first line\nsecond" && read.body?.kind === "note");
   expect("an unchanged note", await call("GET", `/${uid}`, { headers: { "If-None-Match": read.headers.get("ETag") } }), 304);
 
+  const rid = `c-${randomBytes(6).toString("hex")}`;
+  await put(rid, "[3pm] Call Sam", 0, { kind: "reminder" });
+  const reminder = await call("GET", `/${rid}`);
+  check("a Reminder keeps its kind", reminder.body?.kind === "reminder", JSON.stringify(reminder.body));
+  await call("DELETE", `/${rid}`);
+
   const saved = await put(uid, "a new text", 1);
   check("saving over it", saved.body?.version === 2 && saved.body?.conflict === false, JSON.stringify(saved.body));
   const stale = await put(uid, "from a stale copy", 1);
