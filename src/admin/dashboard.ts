@@ -76,7 +76,7 @@ ${stat("Accounts", accounts, states.map(({ status, n }) => `${n} ${status}`).joi
 ${stat("New accounts", totals.new7, `in 7 days · ${totals.new30} in 30 days`)}
 ${stat("Active today", totals.active1, `${totals.active7} in 7 days · ${totals.active30} in 30 days`)}
 ${stat("Computers", computers, onSystems)}
-${stat("Notes", totals.notes, `${totals.focus} of them Focus`)}
+${stat("Notes", totals.notes, `${totals.focus} Focus · ${totals.reminders} Reminder`)}
 ${stat("Storage used", size(totals.bytes), "notes and backups")}
 </div>
 <div class="grid three top-aligned">

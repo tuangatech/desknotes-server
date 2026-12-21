@@ -178,6 +178,7 @@ export interface Dashboard {
     active30: number;
     notes: number;
     focus: number;
+    reminders: number;
     bytes: number;
   };
   systems: { system: string | null; app_version: string | null; n: number }[];
@@ -195,6 +196,7 @@ export async function dashboard(db: D1Database): Promise<Dashboard> {
               ${since(used, 1)} AS active1, ${since(used, 7)} AS active7, ${since(used, 30)} AS active30,
               (SELECT COUNT(*) FROM notes WHERE deleted_at IS NULL) AS notes,
               (SELECT COUNT(*) FROM notes WHERE deleted_at IS NULL AND kind = 'focus') AS focus,
+              (SELECT COUNT(*) FROM notes WHERE deleted_at IS NULL AND kind = 'reminder') AS reminders,
               (SELECT COALESCE(SUM(size), 0) FROM notes) + (SELECT COALESCE(SUM(size), 0) FROM backups) AS bytes
          FROM accounts`,
     ),

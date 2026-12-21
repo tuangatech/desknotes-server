@@ -11,7 +11,7 @@ import { changeBetween, moved } from "../text";
 interface Data {
   account: string;
   uid: string;
-  kind: "note" | "focus";
+  kind: "note" | "focus" | "reminder";
   color: string | null;
   version: number;
   content: string;
@@ -42,6 +42,8 @@ const calls: Calls = {
 };
 
 let editor: NoteEditor | null = null;
+/** A Reminder is typed in a plain textarea: whether an input method is part way through a character. */
+let composingText = false;
 let focus: FocusView | null = null;
 const tasks = el<HTMLTextAreaElement>("#tasks");
 /** What went wrong with something other than saving. */
@@ -63,7 +65,7 @@ const sync = new NoteSync(
         focus?.textSet();
       }
     },
-    composing: () => editor?.composing ?? false,
+    composing: () => editor?.composing ?? composingText,
     keep: (unsent) => writeDraft(account, uid, unsent && { ...unsent, kind, color }),
     changed: () => {
       if (ready) draw();
@@ -106,6 +108,27 @@ if (kind === "focus") {
   add.href = "/notes/new?kind=focus";
   add.title = "New focus";
   add.setAttribute("aria-label", "New focus");
+} else if (kind === "reminder") {
+  tasks.value = sync.value;
+  tasks.readOnly = sync.deleted;
+  tasks.hidden = false;
+  tasks.setAttribute("aria-label", "Reminders, one a line");
+  el("#hint").hidden = false;
+  tasks.addEventListener("compositionstart", () => {
+    composingText = true;
+  });
+  tasks.addEventListener("compositionend", () => {
+    composingText = false;
+    sync.edited(tasks.value);
+  });
+  tasks.addEventListener("input", (event) => {
+    if (!composingText && !(event as InputEvent).isComposing) sync.edited(tasks.value);
+  });
+  if (data.version === 0) tasks.focus();
+  const add = el<HTMLAnchorElement>("#add");
+  add.href = "/notes/new?kind=reminder";
+  add.title = "New reminder";
+  add.setAttribute("aria-label", "New reminder");
 } else {
   const host = el("#rich");
   host.hidden = false;

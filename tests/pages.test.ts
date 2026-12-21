@@ -95,6 +95,14 @@ describe("All notes", () => {
     expect(JSON.stringify(data.notes)).not.toContain("second line");
   });
 
+  it("gives the text of each Reminder too, and offers a new one", async () => {
+    const user = await newAccount();
+    await user.put("r", "[3pm] Call Sam", 0, { kind: "reminder" });
+    const page = await text(user.web("GET", "/notes"));
+    expect(dataOf<{ texts: Record<string, string> }>(page).texts).toEqual({ r: "[3pm] Call Sam" });
+    expect(page).toContain('href="/notes/new?kind=reminder"');
+  });
+
   it("shows Get started until a computer has connected", async () => {
     const user = await newAccount();
     expect(await text(user.web("GET", "/notes"))).toContain("Get started");
@@ -139,6 +147,21 @@ describe("one note", () => {
     expect(location).toMatch(/\?kind=focus$/);
     expect(dataOf(await text(user.web("GET", location)))).toMatchObject({ kind: "focus", version: 0, content: "" });
     expect(await user.count()).toBe(1);
+  });
+
+  it("starts a new Reminder, with a hint that it rings in the desktop app", async () => {
+    const user = await newAccount();
+    const location = (await user.web("GET", "/notes/new?kind=reminder")).headers.get("Location")!;
+    expect(location).toMatch(/\?kind=reminder$/);
+    const page = await text(user.web("GET", location));
+    expect(dataOf(page)).toMatchObject({ kind: "reminder", version: 0, content: "" });
+    expect(page).toContain("They ring in the desktop app, not here.");
+    // The kind is stored with the first save, and from then on the page does not need to be told.
+    const uid = location.split("/").pop()!.split("?")[0]!;
+    await user.put(uid, "[3pm] Call Sam", 0, { kind: "reminder" });
+    expect(dataOf(await text(user.web("GET", `/notes/${uid}`)))).toMatchObject({ kind: "reminder", version: 1 });
+    // "main" is always a note.
+    expect(dataOf(await text(user.web("GET", "/notes/main?kind=reminder")))).toMatchObject({ kind: "note" });
   });
 
   it("does not show the text of a deleted note", async () => {

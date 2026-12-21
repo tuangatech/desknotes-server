@@ -27,7 +27,7 @@ DeskNotes Community keeps small notes on your screen. People are invited, instal
 | Sign-in | Invite-only: an account key for the web page, a token for each computer. The server holds no passwords and sends no email. Google sign-in is version 2.0 (section 19) |
 | Connecting the app | Paste a token from the account page |
 | Notes | Up to **7** per account that are not deleted (admin setting). The first non-blank line is the title |
-| Kinds | `note`, or `focus` (a very short task list). Set when the note is made, never changed |
+| Kinds | `note`, `focus` (a short task list with clocks) or `reminder` (a list the desktop app rings). Set when the note is made, never changed. The server never reads the times of a Reminder, and rings nothing |
 | Colour | One name per note, shared by all of the user's computers |
 | Format | Plain text, any Unicode, at most **20 000** characters a note (admin setting). Never rendered as HTML or markdown |
 | Concurrent edits | **Last save wins.** The text it replaces is kept as a backup |
@@ -217,7 +217,7 @@ The exact words `no such note` matter: the app treats that `404` as "gone" and a
 | `content` | String. `\r\n` and `\r` become `\n`. Over `max_note_chars` is `413`, unless the text is no longer than what is stored; a lone surrogate is `422` |
 | `base_version` | Integer: the version the text was based on, `0` if never synced. Otherwise `422` |
 | `device` | Optional. Reduced to letters, digits, space, dot, dash and underscore, at most 32 |
-| `kind` | Optional `note` or `focus`; anything else is `422`. Counts only when this save creates the note; ignored for `main` |
+| `kind` | Optional `note`, `focus` or `reminder`; anything else is `422`. Counts only when this save creates the note; ignored for `main` |
 
 | Case | Answer |
 |---|---|
@@ -401,8 +401,8 @@ After signing in, the browser is on `/notes`. Until the first computer has conne
 | Page or action | Shows / does |
 |---|---|
 | `GET /notes` | All notes (9.3) |
-| `GET /notes/new`, `?kind=focus` | Redirects to a new uid, for a note or a Focus. Nothing is stored until something is typed |
-| `GET /notes/{uid}` | One note (9.4) or one Focus (9.5) |
+| `GET /notes/new`, `?kind=focus`, `?kind=reminder` | Redirects to a new uid, for a note, a Focus or a Reminder. Nothing is stored until something is typed |
+| `GET /notes/{uid}` | One note (9.4), one Focus (9.5) or one Reminder (9.6) |
 | `GET /account` | computers with **Revoke**, **Make a token**, **New account key**, Focus settings (9.5), storage used, **Download my data**, **Sign out everywhere**, **Delete account** |
 | `GET /account/export` | What there is to download: the account (its location and Focus settings included) and every note, deleted ones too, without text |
 | `GET /account/export/notes/{uid}` | One note with its text |
@@ -420,10 +420,11 @@ Times are shown in the viewer's own time zone: the time of day for today, otherw
 
 ### 9.3 All notes
 
-- A header: **Notes**, **+ New** (**New note** or **New focus**; not offered at the note limit) and a person icon that opens `/account`.
+- A header: **Notes**, **+ New** (**New note**, **New focus** or **New reminder**; not offered at the note limit) and a person icon that opens `/account`.
 - One column of cards, each in its note's colour. **`main` is first**, marked **Main**; the others follow, newest change first.
 - A note's card shows its title and time.
 - A Focus card has a dotted paper. It shows the task it is at (the one whose clock runs or is paused, else the first not done, else "All done"), the time, and a bar with "2 of 4".
+- A Reminder card shows its first line not ticked, as written with its time in brackets, else **All done**; **New reminder** while it has no line. No count and no bar: a repeating reminder (`[Tue Thu 3pm] Standup`) is never ticked.
 - A card with text not yet sent says **Not saved**.
 - The limit is not shown while there is room. At the limit **New** is gone, and one line under the cards says why: delete a note to make another.
 
@@ -476,6 +477,14 @@ A change reaches other devices the next time they read the list. A new time is f
 
 **On an iPhone:** a web app manifest and `apple-touch-icon` for **Add to Home Screen**. The page does not open without a signal (no service worker in version 1).
 
+### 9.6 A Reminder
+
+A Reminder is a list, one reminder on each line, that starts with its time in brackets: `[3pm] Call Sam`, `[Tue Thu 3pm] Standup`. The desktop app rings it at that time. The server and the web page only store, show and edit the text: nothing rings in a browser or on a phone, and the page says so.
+
+- The page is the note's paper with a plain textarea and the hint "One reminder on each line, like [3pm] Call Sam or [Tue Thu 3pm] Standup. They ring in the desktop app, not here." It has no typing limits, other than `max_note_chars`. **+** makes another Reminder.
+- A ticked line (`[x]`) is done. The paper is the note's own colour, with no pattern.
+- A new Reminder is stored by its first save, like any note, with `kind: "reminder"`. Older clients show one as a plain note and do not change its kind.
+
 ## 10. Admin pages
 
 Under `/admin`, for signed-in accounts whose email is in `ADMIN_EMAILS`. Everyone else gets `404`. An admin whose sign-in is more than 12 hours old is asked to sign in again. **No admin page shows the text or title of a note.** Mockups: [dashboard](mockups/11-admin-dashboard.png), [accounts](mockups/12-admin-accounts.png), [one account](mockups/13-admin-account.png), [settings and log](mockups/14-admin-settings-log.png).
@@ -496,7 +505,7 @@ Under `/admin`, for signed-in accounts whose email is in `ADMIN_EMAILS`. Everyon
 | Database size (of 500 MB; D1 reports it with every query) | over 350 MB | lower the storage limits, or move to Workers Paid |
 | Last daily job | older than 2 days | check the Cron Trigger |
 
-**Numbers:** accounts (all, and by state), new in 7 and 30 days, active in 1, 7 and 30 days, computers connected (Windows and Mac), notes, Focus notes, storage used. Accounts by country and region.
+**Numbers:** accounts (all, and by state), new in 7 and 30 days, active in 1, 7 and 30 days, computers connected (Windows and Mac), notes, Focus notes, Reminders, storage used. Accounts by country and region.
 
 **Lists:** app versions in use; the 10 accounts using the most storage.
 

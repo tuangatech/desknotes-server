@@ -6,7 +6,7 @@ import "../public/list.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { doneEdit, followed, focusCard, leftOf, reopenEdit, started, timeText, type Clocks } from "../client/clock";
 import { NoteSync, type Draft, type Reply, type Start } from "../client/sync";
-import { tasksOf } from "../client/tasks";
+import { reminderCard, tasksOf } from "../client/tasks";
 import { changeBetween, moved } from "../client/text";
 
 beforeEach(() => vi.useFakeTimers());
@@ -244,6 +244,13 @@ describe("a Focus", () => {
     expect(focusCard(text, [])).toEqual({ title: "Write", done: 1, of: 3 });
     expect(focusCard("* [x] One", [])).toMatchObject({ title: "All done" });
     expect(timeText(61_500)).toBe("1:02");
+  });
+
+  it("says on a Reminder's card its first line not ticked, with its time and no count", () => {
+    expect(reminderCard("[3pm] Call Sam\n* [x] [Tue Thu 3pm] Standup")).toBe("[3pm] Call Sam");
+    expect(reminderCard("* [x] [3pm] Call Sam\n[Tue Thu 3pm] Standup")).toBe("[Tue Thu 3pm] Standup");
+    expect(reminderCard("* [x] One\n* [x] Two")).toBe("All done");
+    expect(reminderCard("\n  \n")).toBe("New reminder");
   });
 
   it("keeps to its limits while typing", () => {

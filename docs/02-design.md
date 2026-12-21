@@ -247,7 +247,7 @@ The schema is in [`migrations/`](../migrations), which is the one source; this s
 | `tokens` | One row for each computer: the SHA-256 of the token, an id used to revoke it, a name, app version and system, `last_used_at` (at most hourly) |
 | `invites` | One-time links, by the hash of the code; at most one for each account |
 | `presence` | Which clients were in use lately, for the polling interval |
-| `notes` | `(account_id, uid)` as the key; the text and title **encrypted** (8.5); `chars`, because SQL cannot read the text; `version`, +1 on every change of the text; colour; kind (`note` or `focus`); `deleted_at`; `size`, the stored bytes |
+| `notes` | `(account_id, uid)` as the key; the text and title **encrypted** (8.5); `chars`, because SQL cannot read the text; `version`, +1 on every change of the text; colour; kind (`note`, `focus` or `reminder`, checked in code: migration 0005 dropped the database's own check, and replaced the column instead of rebuilding the table, because a rebuild would have deleted every backup); `deleted_at`; `size`, the stored bytes |
 | `backups` | The text a save replaced, encrypted, with its version and times; removed with its note |
 | `settings` | Only what differs from the default, and when the daily job last ran |
 | `admin_log` | One line for each admin action; no foreign key on purpose, so the record stays |
