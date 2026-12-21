@@ -33,6 +33,21 @@ describe("notes", () => {
     await user.save("n7", "now there is room");
   });
 
+  it("does not count the Focus and the Reminders, which are of the account's own", async () => {
+    const user = await newAccount();
+    await fill(user);
+    // At the limit, the two fixed notes can still be made, each of its own kind, whatever the client says.
+    expect((await user.put("focus", "- [ ] task", 0, { kind: "note" })).status).toBe(200);
+    expect((await user.put("reminders", "[3pm] Call Sam", 0, { kind: "focus" })).status).toBe(200);
+    const kinds = Object.fromEntries((await user.notes()).map((note) => [note.uid, note.kind]));
+    expect([kinds["focus"], kinds["reminders"]]).toEqual(["focus", "reminder"]);
+    expect(await error(await user.put("n7", "one too many"))).toEqual([409, "note limit reached"]);
+    // And they do not use up the room of the others.
+    await user.remove("n1");
+    await user.save("n7", "now there is room");
+    expect(await user.count()).toBe(10);
+  });
+
   it("never removes a deleted note early, and stops at 21 in all", async () => {
     const user = await newAccount();
     for (let i = 1; i <= 20; i++) {

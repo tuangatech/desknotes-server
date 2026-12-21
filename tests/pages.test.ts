@@ -100,7 +100,7 @@ describe("All notes", () => {
     await user.put("r", "[3pm] Call Sam", 0, { kind: "reminder" });
     const page = await text(user.web("GET", "/notes"));
     expect(dataOf<{ texts: Record<string, string> }>(page).texts).toEqual({ r: "[3pm] Call Sam" });
-    expect(page).toContain('href="/notes/new?kind=reminder"');
+    expect(page).toContain('href="/notes/r"><span class="chip reminder"');
   });
 
   it("shows Get started until a computer has connected", async () => {
@@ -149,10 +149,44 @@ describe("one note", () => {
     expect(await user.count()).toBe(1);
   });
 
+  it("offers the Focus and the Reminders in the New menu, the older one if there is no fixed one", async () => {
+    const user = await newAccount();
+    const links = async () => {
+      const page = await text(user.web("GET", "/notes"));
+      return [/href="([^"]*)"><span class="chip focus"/.exec(page)?.[1], /href="([^"]*)"><span class="chip reminder"/.exec(page)?.[1]];
+    };
+    expect(await links()).toEqual(["/notes/focus?kind=focus", "/notes/reminders?kind=reminder"]);
+    // Notes of those kinds from before: the one changed last.
+    await user.put("old-f", "* [ ] one", 0, { kind: "focus" });
+    await user.put("old-r", "[3pm] Call Sam", 0, { kind: "reminder" });
+    expect(await links()).toEqual(["/notes/old-f", "/notes/old-r"]);
+    // Once the fixed notes exist, they are the ones.
+    await user.put("focus", "* [ ] two", 0);
+    await user.put("reminders", "[4pm] Tea", 0);
+    expect(await links()).toEqual(["/notes/focus?kind=focus", "/notes/reminders?kind=reminder"]);
+    // An old link for a new Focus goes to the same place.
+    expect((await user.web("GET", "/notes/new?kind=focus")).headers.get("Location")).toBe("/notes/focus?kind=focus");
+  });
+
+  it("has no Delete on the Focus and the Reminders, and one on other notes", async () => {
+    const user = await newAccount();
+    await user.save("a", "text");
+    expect(await text(user.web("GET", "/notes/a"))).toContain('id="delete"');
+    for (const uid of ["focus", "reminders", "main"]) {
+      expect(await text(user.web("GET", `/notes/${uid}`))).not.toContain('id="delete"');
+    }
+    // A fixed note that was deleted from elsewhere is made again by the next text typed.
+    await user.put("focus", "* [ ] task", 0);
+    await user.remove("focus");
+    expect(dataOf(await text(user.web("GET", "/notes/focus")))).toMatchObject({ kind: "focus", version: 1, deleted: true });
+    expect((await user.put("focus", "* [ ] task again", 1)).status).toBe(200);
+    expect((await user.notes()).some((note) => note.uid === "focus")).toBe(true);
+  });
+
   it("starts a new Reminder, with a hint that it rings in the desktop app", async () => {
     const user = await newAccount();
     const location = (await user.web("GET", "/notes/new?kind=reminder")).headers.get("Location")!;
-    expect(location).toMatch(/\?kind=reminder$/);
+    expect(location).toBe("/notes/reminders?kind=reminder");
     const page = await text(user.web("GET", location));
     expect(dataOf(page)).toMatchObject({ kind: "reminder", version: 0, content: "" });
     expect(page).toContain("They ring in the desktop app, not here.");

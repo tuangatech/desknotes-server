@@ -5,6 +5,7 @@ import "../public/focus.js";
 import "../public/list.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { doneEdit, followed, focusCard, leftOf, reopenEdit, started, timeText, type Clocks } from "../client/clock";
+import { kindFor, openTarget } from "../src/notes/fixed";
 import { NoteSync, type Draft, type Reply, type Start } from "../client/sync";
 import { reminderCard, tasksOf } from "../client/tasks";
 import { changeBetween, moved } from "../client/text";
@@ -251,6 +252,22 @@ describe("a Focus", () => {
     expect(reminderCard("* [x] [3pm] Call Sam\n[Tue Thu 3pm] Standup")).toBe("[Tue Thu 3pm] Standup");
     expect(reminderCard("* [x] One\n* [x] Two")).toBe("All done");
     expect(reminderCard("\n  \n")).toBe("New reminder");
+  });
+
+  it("opens the fixed Focus and Reminders, or the older one", () => {
+    const notes = [
+      { uid: "b", kind: "reminder" as const },
+      { uid: "a", kind: "focus" as const },
+      { uid: "z", kind: "focus" as const },
+    ];
+    expect(openTarget("focus", notes)).toBe("/notes/a");
+    expect(openTarget("reminder", notes)).toBe("/notes/b");
+    expect(openTarget("focus", [{ uid: "focus", kind: "focus" }, ...notes])).toBe("/notes/focus?kind=focus");
+    expect(openTarget("reminder", [])).toBe("/notes/reminders?kind=reminder");
+    expect(kindFor("focus", "note")).toBe("focus");
+    expect(kindFor("reminders", "focus")).toBe("reminder");
+    expect(kindFor("main", "focus")).toBe("note");
+    expect(kindFor("other", "reminder")).toBe("reminder");
   });
 
   it("keeps to its limits while typing", () => {

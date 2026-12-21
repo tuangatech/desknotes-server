@@ -10,6 +10,7 @@ import { itemTexts, listNotes, readNote, type Kind, type Store } from "../db/not
 import { loadSettings } from "../db/settings";
 import { hasConnected } from "../db/tokens";
 import type { AppEnv } from "../http/env";
+import { isFixed, kindFor, openTarget } from "../notes/fixed";
 import { titleOf } from "../notes/text";
 import { signedIn } from "./guard";
 import { icon } from "./icons";
@@ -55,9 +56,9 @@ notePages.get("/", signedIn("active"), async (c) => {
 <details id="new" class="drop">
 <summary class="button">${icon("plus")} New</summary>
 <div class="menu">
-<a href="/notes/new"><span class="chip">${icon("note")}</span> New note</a>
-<a href="/notes/new?kind=focus"><span class="chip focus">${icon("play")}</span> New focus</a>
-<a href="/notes/new?kind=reminder"><span class="chip reminder">${icon("bell")}</span> New reminder</a>
+<a id="new-note" href="/notes/new"><span class="chip">${icon("note")}</span> New note</a>
+<a href="${openTarget("focus", list.notes)}"><span class="chip focus">${icon("play")}</span> Focus</a>
+<a href="${openTarget("reminder", list.notes)}"><span class="chip reminder">${icon("bell")}</span> Reminders</a>
 </div>
 </details>
 <a class="button icon" href="/account" title="Account" aria-label="Account">${icon("person")}</a>
@@ -94,13 +95,16 @@ ${connected ? "" : getStarted}
 /** The kind a link asks for: a Note unless it says otherwise. */
 const askedKind = (query: string | undefined): Kind => (query === "focus" || query === "reminder" ? query : "note");
 
-notePages.get("/new", signedIn("active"), (c) => {
+notePages.get("/new", signedIn("active"), async (c) => {
   const kind = askedKind(c.req.query("kind"));
-  return redirect(`/notes/${crypto.randomUUID()}${kind === "note" ? "" : `?kind=${kind}`}`);
+  if (kind === "note") return redirect(`/notes/${crypto.randomUUID()}`);
+  // There is one Focus and one Reminders: an old link for a new one goes to it.
+  const { notes } = await listNotes(c.get("account"), store(c.env));
+  return redirect(openTarget(kind, notes));
 });
 
 /** The header, the editors and the menu of one note or Focus: the script fills them. */
-const noteFrame = (main: boolean) => html`<div class="paper">
+const noteFrame = (permanent: boolean) => html`<div class="paper">
 <header class="head">
 <a class="back" href="/notes">${icon("back")}<span>Notes</span></a>
 <span id="progress" class="progress" hidden><span id="segments"></span><span id="tally"></span></span>
@@ -115,7 +119,7 @@ const noteFrame = (main: boolean) => html`<div class="paper">
   (color) => html`<button type="button" data-color="${color}" title="${color}" aria-label="${color}"></button>`,
 )}</div>
 <a href="/notes">${icon("grid")} All notes</a>
-${main ? "" : html`<button id="delete" type="button" class="bad">${icon("trash")} Delete…</button>`}
+${permanent ? "" : html`<button id="delete" type="button" class="bad">${icon("trash")} Delete…</button>`}
 </div>
 <p id="gone" class="notice" hidden>This note was deleted. It cannot be edited.</p>
 <p id="conflict" class="notice" hidden>Another device had changed this note. Its text was replaced, and is kept for a while and included in Download my data. <button type="button">OK</button></p>
@@ -145,14 +149,14 @@ notePages.get("/:uid", signedIn("active"), async (c) => {
     loadSettings(c.env.DB),
     focusOf(c.env.DB, account),
   ]);
-  const kind = note?.kind ?? (uid === "main" ? "note" : askedKind(c.req.query("kind")));
+  const kind = note?.kind ?? kindFor(uid, askedKind(c.req.query("kind")));
   const color = colorOf(note?.color ?? null);
   // A deleted note's text is not shown: there are no pages for deleted notes.
   const content = note && !note.deleted ? await note.content() : "";
   const nonce = crypto.getRandomValues(new Uint8Array(16)).toBase64();
   c.set("styleNonce", nonce);
   const title = kind === "note" ? titleOf(content) : titleOf(content).replace(/^\[[ x]\]\s*/i, "");
-  return page(c, title || LABELS[kind], noteFrame(uid === "main"), {
+  return page(c, title || LABELS[kind], noteFrame(uid === "main" || isFixed(uid)), {
     nav: "none",
     layout: "paper",
     color,

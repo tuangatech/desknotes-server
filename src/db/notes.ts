@@ -4,6 +4,7 @@
 
 import type { AccountId } from "../auth/account-id";
 import { focusFrom, type FocusSettings } from "../notes/focus";
+import type { Kind } from "../notes/kinds";
 import type { NoteCipher } from "./crypto";
 import { focusRow, type FocusRow } from "./focus";
 import { presenceRows, type PresenceRow } from "./presence";
@@ -14,9 +15,7 @@ export interface Store {
   cipher: NoteCipher;
 }
 
-/** Checked in code, not by the database, so that another kind needs no migration (spec 4.2). */
-export const KINDS = ["note", "focus", "reminder"] as const;
-export type Kind = (typeof KINDS)[number];
+export { KINDS, type Kind } from "../notes/kinds";
 
 export interface ListedNote {
   uid: string;

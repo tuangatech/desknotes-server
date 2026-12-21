@@ -4,6 +4,7 @@
 import { titleOf } from "../../src/notes/text";
 import { focusCard } from "../clock";
 import { reminderCard } from "../tasks";
+import { isFixed } from "../../src/notes/fixed";
 import { el, make, pageData, when } from "../dom";
 import { sendDrafts } from "../leftover";
 import { connect, quietReload } from "../server";
@@ -88,12 +89,14 @@ function draw(): void {
   }
   el("#cards").replaceChildren(...notes.map((note) => card(note, unsent.get(note.uid)?.text)));
   if (notes.length === 0) el("#cards").replaceChildren(make("li", "soft none", "No notes yet. Press New."));
-  const count = data.notes.length;
+  // The fixed Focus and Reminders are not counted.
+  const count = data.notes.filter((note) => !isFixed(note.uid)).length;
   // The limit is said only when it stops something: New is gone, and this says why.
   const full = count >= data.maxNotes;
   el("#count").textContent = `You have the most notes there can be (${data.maxNotes}). Delete one to make another.`;
   el("#count").hidden = !full;
-  el("#new").hidden = full;
+  // Only a new note is stopped by it: the Focus and the Reminders are always there.
+  el("#new-note").hidden = full;
 }
 
 async function send(): Promise<void> {
