@@ -3,6 +3,7 @@
 // not lock: it writes only while the note is still at the version it read, and otherwise reads again.
 
 import type { AccountId } from "../auth/account-id";
+import { FOCUS_UID, isFixed, kindFor, REMINDERS_UID } from "../notes/fixed";
 import { worthKeeping } from "../notes/history";
 import { countChars, isBlank, titleOf } from "../notes/text";
 import { MB, type Settings } from "../settings";
@@ -12,6 +13,9 @@ import { fromSql } from "./time";
 import { countWrite, writesToday } from "./writes";
 
 const TRIES = 3;
+
+/** The notes that count towards the limit: the fixed Focus and Reminders are the account's own, and do not. */
+const COUNTED = `uid NOT IN ('${FOCUS_UID}', '${REMINDERS_UID}')`;
 
 export interface Save {
   uid: string;
@@ -80,13 +84,14 @@ async function read(account: AccountId, db: D1Database, uid: string) {
 async function refusal(account: AccountId, db: D1Database, uid: string, maxNotes: number) {
   const counts = await db
     .prepare(
-      `SELECT COUNT(*) AS total, COUNT(*) FILTER (WHERE deleted_at IS NULL) AS live,
+      `SELECT COUNT(*) FILTER (WHERE ${COUNTED}) AS total,
+              COUNT(*) FILTER (WHERE deleted_at IS NULL AND ${COUNTED}) AS live,
               COUNT(*) FILTER (WHERE uid = ?2) AS same
          FROM notes WHERE account_id = ?1`,
     )
     .bind(account, uid)
     .first<{ total: number; live: number; same: number }>();
-  if (!counts || counts.same > 0) return null;
+  if (!counts || counts.same > 0 || isFixed(uid)) return null;
   if (counts.live >= maxNotes) return "note-limit";
   return counts.total >= 3 * maxNotes ? "too-many-deleted" : null;
 }
@@ -126,13 +131,14 @@ export async function saveNote(
           .prepare(
             `INSERT INTO notes (account_id, uid, content, title, chars, device, kind)
              SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7
-              WHERE (SELECT COUNT(*) FROM notes WHERE account_id = ?1 AND deleted_at IS NULL) < ?8
-                AND (SELECT COUNT(*) FROM notes WHERE account_id = ?1) < 3 * ?8
+              WHERE ?9 = 1
+                 OR ((SELECT COUNT(*) FROM notes WHERE account_id = ?1 AND deleted_at IS NULL AND ${COUNTED}) < ?8
+                 AND (SELECT COUNT(*) FROM notes WHERE account_id = ?1 AND ${COUNTED}) < 3 * ?8)
              ON CONFLICT (account_id, uid) DO NOTHING
              RETURNING version, updated_at`,
           )
-          // "main" is always a plain note.
-          .bind(account, uid, sealed, title, chars, device, uid === "main" ? "note" : kind, limits.max_notes),
+          // "main" is always a plain note, and the fixed Focus and Reminders are of their own kind.
+          .bind(account, uid, sealed, title, chars, device, kindFor(uid, kind), limits.max_notes, isFixed(uid) ? 1 : 0),
         countWrite(db, account),
       ]);
       const row = inserted!.results[0];

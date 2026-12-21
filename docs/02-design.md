@@ -302,7 +302,7 @@ save(account, uid, content, base_version, device, kind), at most 3 tries:
 | Guarantee | Why it holds |
 |---|---|
 | A replaced text is backed up exactly when the update happens | Both statements test the same version, in one transaction |
-| Two creates cannot pass the note limit | The count and the insert are one statement |
+| Two creates cannot pass the note limit | The count and the insert are one statement. The fixed `focus` and `reminders` notes (`src/notes/fixed.ts`) are not counted, and are inserted whatever the count |
 | A retry after a lost reply is harmless | The same text is a no-op |
 
 Accepted looseness: the daily write count and the storage limit are read before the write, so parallel requests can pass them by a few. A refused or retried write may still be counted.

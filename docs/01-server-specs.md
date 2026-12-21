@@ -136,7 +136,7 @@ Removal takes the account's notes, backups and tokens. Two copies outlive it: D1
 
 | Limit | Default | Admin setting | When reached |
 |---|---|---|---|
-| Notes not deleted, Focus included | **7** | `max_notes` | `409 {"error": "note limit reached"}` |
+| Notes not deleted, Focus and Reminders included, but not the two fixed ones below | **7** | `max_notes` | `409 {"error": "note limit reached"}` |
 | One note | **20 000** characters | `max_note_chars` | `413 {"error": "note too long"}` |
 | Backups of one note | **20** | `max_backups` | the oldest are removed (section 7.4) |
 | Deleted notes | kept **7 days**, never removed early to make room | `deleted_days` | removed for good after that |
@@ -158,6 +158,7 @@ These are the limits of the free plan, and every account has them. No paid plan 
 The schema is in the [design, section 5](02-design.md#5-data-model). These rules are part of the behaviour:
 
 - Every accepted account has a note `main` that cannot be deleted and is always of kind `note`. The app relies on this.
+- **One Focus and one Reminders.** The note `focus` is always of kind `focus`, and `reminders` of kind `reminder`, whatever a save says. The apps open them by these ids. They do not count towards `max_notes` or the limit on deleted notes, so an account at the limit can still make them. They can be deleted by a client, and the next save brings them back; the web page offers no **Delete…** for them. Older Focus and Reminder notes under other ids stay as they are.
 - Times are UTC text, `YYYY-MM-DD HH:MM:SS`. The app reads this form.
 - A backup is never changed, only removed: by pruning, or with its note or account.
 - Note text and titles are encrypted before they are stored ([design, section 8.5](02-design.md#85-encryption-of-note-text)). Re-encrypting with a new key is the one thing that rewrites a backup, and its text stays the same.
@@ -359,7 +360,7 @@ An admin changes these on `/admin/settings`. They travel in the list reply, unde
 
 | Field | Default | The app |
 |---|---|---|
-| `max_notes` | 7 | stops offering **+** at this many |
+| `max_notes` | 7 | stops offering **New note** at this many (the fixed Focus and Reminders are not counted) |
 | `max_note_chars` | 20 000 | says "Too long to save" over this; it never cuts text |
 | `latest_app` | none | offers the update, with a link to the app's own releases page |
 | `min_app` | none | says that an update is needed; it keeps working |
@@ -420,7 +421,7 @@ Times are shown in the viewer's own time zone: the time of day for today, otherw
 
 ### 9.3 All notes
 
-- A header: **Notes**, **+ New** (**New note**, **New focus** or **New reminder**; not offered at the note limit) and a person icon that opens `/account`.
+- A header: **Notes**, **+ New** (**New note**, **Focus** and **Reminders**; only **New note** is stopped by the note limit). **Focus** and **Reminders** open the fixed note of that kind. If there is none, but an older one of that kind exists, they open the one changed last; otherwise they open the fixed note, which the first text typed makes and a person icon that opens `/account`.
 - One column of cards, each in its note's colour. **`main` is first**, marked **Main**; the others follow, newest change first.
 - A note's card shows its title and time.
 - A Focus card has a dotted paper. It shows the task it is at (the one whose clock runs or is paused, else the first not done, else "All done"), the time, and a bar with "2 of 4".
@@ -452,7 +453,7 @@ A Focus is a short task list: one task a line. It has two views.
 
 **Showing** (the usual one)
 
-- The header: **All notes**, a bar with "2 of 4 done", a pencil and the palette button. **+** (a new Focus) floats at the bottom left as on a note, and is hidden while the tasks are edited.
+- The header: **All notes**, a bar with "2 of 4 done", a pencil and the palette button. **+** (a new note) floats at the bottom left as on a note, and is hidden while the tasks are edited.
 - The task whose clock runs or is paused is at the top, with a large dial and the time left. The dial pauses it and goes on. The last tenth of the time is shown in red.
 - The other tasks are rows: a circle that marks the task done, its text, and a play button. A done task has a filled check and its text crossed out; pressing the check asks "Run this again?".
 - One clock runs at a time, over all Focus notes. At zero the task is ticked, and a sound plays if the page is open.
@@ -481,7 +482,7 @@ A change reaches other devices the next time they read the list. A new time is f
 
 A Reminder is a list, one reminder on each line, that starts with its time in brackets: `[3pm] Call Sam`, `[Tue Thu 3pm] Standup`. The desktop app rings it at that time. The server and the web page only store, show and edit the text: nothing rings in a browser or on a phone, and the page says so.
 
-- The page is the note's paper with a plain textarea and the hint "One reminder on each line, like [3pm] Call Sam or [Tue Thu 3pm] Standup. They ring in the desktop app, not here." It has no typing limits, other than `max_note_chars`. **+** makes another Reminder.
+- The page is the note's paper with a plain textarea and the hint "One reminder on each line, like [3pm] Call Sam or [Tue Thu 3pm] Standup. They ring in the desktop app, not here." It has no typing limits, other than `max_note_chars`. **+** makes a new note.
 - A ticked line (`[x]`) is done. The paper is the note's own colour, with no pattern.
 - A new Reminder is stored by its first save, like any note, with `kind: "reminder"`. Older clients show one as a plain note and do not change its kind.
 

@@ -1,5 +1,6 @@
 // One note or Focus (spec 9.4, 9.5): the editor, saving and polling, the colour menu and delete.
 
+import { isFixed } from "../../src/notes/fixed";
 import { el, pageData } from "../dom";
 import { noteEditor, type NoteEditor } from "../editor";
 import { focusView, type FocusSettings, type FocusView } from "../focus-view";
@@ -26,6 +27,9 @@ const STATUS_MS = 20_000;
 
 const data = pageData<Data>()!;
 const { account, uid, kind } = data;
+/** The fixed Focus and Reminders cannot be deleted. If one is, from elsewhere, typing brings it back. */
+const fixed = isFixed(uid);
+const lockedBy = (deleted: boolean): boolean => deleted && !fixed;
 const server = connect(account);
 const path = `/notes/${uid}`;
 
@@ -79,9 +83,9 @@ function draw(): void {
   const status = el("#status");
   status.textContent = trouble || text;
   status.classList.toggle("problem", problem || trouble !== "");
-  el("#gone").hidden = !sync.deleted;
+  el("#gone").hidden = !lockedBy(sync.deleted);
   el("#conflict").hidden = !sync.conflict;
-  const locked = sync.deleted;
+  const locked = lockedBy(sync.deleted);
   if (editor) editor.readOnly = locked;
   else if (tasks.readOnly !== locked) {
     tasks.readOnly = locked;
@@ -92,7 +96,7 @@ function draw(): void {
 // The editor of the note's kind.
 if (kind === "focus") {
   tasks.value = sync.value;
-  tasks.readOnly = sync.deleted;
+  tasks.readOnly = lockedBy(sync.deleted);
   focus = focusView({
     uid,
     settings: data.focus,
@@ -104,13 +108,9 @@ if (kind === "focus") {
   focus.textSet();
   // A new Focus starts in its editing view.
   if (data.version === 0) focus.edit();
-  const add = el<HTMLAnchorElement>("#add");
-  add.href = "/notes/new?kind=focus";
-  add.title = "New focus";
-  add.setAttribute("aria-label", "New focus");
 } else if (kind === "reminder") {
   tasks.value = sync.value;
-  tasks.readOnly = sync.deleted;
+  tasks.readOnly = lockedBy(sync.deleted);
   tasks.hidden = false;
   tasks.setAttribute("aria-label", "Reminders, one a line");
   el("#hint").hidden = false;
@@ -125,16 +125,12 @@ if (kind === "focus") {
     if (!composingText && !(event as InputEvent).isComposing) sync.edited(tasks.value);
   });
   if (data.version === 0) tasks.focus();
-  const add = el<HTMLAnchorElement>("#add");
-  add.href = "/notes/new?kind=reminder";
-  add.title = "New reminder";
-  add.setAttribute("aria-label", "New reminder");
 } else {
   const host = el("#rich");
   host.hidden = false;
   editor = noteEditor(host, data.nonce, () => sync.edited(editor!.value));
   editor.value = sync.value;
-  editor.readOnly = sync.deleted;
+  editor.readOnly = lockedBy(sync.deleted);
   if (data.version === 0) editor.focus();
 }
 ready = true;
