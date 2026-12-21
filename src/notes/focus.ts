@@ -3,29 +3,27 @@
 
 export const FOCUS_CHOICES = {
   minutes: [10, 15, 20, 30],
-  tasks: [3, 4, 5],
-  chars: [20, 30, 40],
+  chars: [30, 40, 50],
 } as const;
 
 export interface FocusSettings {
   minutes: number;
-  tasks: number;
   chars: number;
 }
 
-export const FOCUS_DEFAULTS: FocusSettings = { minutes: 20, tasks: 3, chars: 30 };
+export const FOCUS_DEFAULTS: FocusSettings = { minutes: 20, chars: 40 };
 
-const NAMES = ["minutes", "tasks", "chars"] as const;
+const NAMES = ["minutes", "chars"] as const;
 
 const allowed = (name: keyof FocusSettings, value: unknown): value is number =>
   (FOCUS_CHOICES[name] as readonly unknown[]).includes(value);
 
-/** All three values, each one of the choices, or null. */
+/** Both values, each one of the choices, or null. A `tasks` from an older client is ignored: a Focus has no limit on tasks. */
 export function parseFocus(input: Record<string, unknown> | null): FocusSettings | null {
   if (!input) return null;
-  const { minutes, tasks, chars } = input;
-  if (!allowed("minutes", minutes) || !allowed("tasks", tasks) || !allowed("chars", chars)) return null;
-  return { minutes, tasks, chars };
+  const { minutes, chars } = input;
+  if (!allowed("minutes", minutes) || !allowed("chars", chars)) return null;
+  return { minutes, chars };
 }
 
 /** The settings in force for what an account's row holds: the default for what it does not. */

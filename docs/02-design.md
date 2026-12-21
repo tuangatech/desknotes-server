@@ -216,7 +216,7 @@ How [spec 9.3 to 9.5](01-server-specs.md#93-all-notes) is built.
 | Build | `npm run build` bundles `client/` with esbuild. `wrangler.jsonc` runs it (`build.command`) before `dev` and `deploy`. The bundles are not in git |
 | Editor's styles | CodeMirror adds a `<style>` element, which the policy of section 8.3 refuses. The note page gets a new nonce on every reply, allowed by `style-src` and given to the editor Checked in a browser on a local server |
 | Kept in the browser | Drafts and Focus clocks under `{account}:…`, removed on signing out, as both hold note text |
-| Focus settings | On the account row, sent with the page. The account page changes them with a form, like its other actions; the app with `PUT /api/v1/focus` |
+| Focus settings | Task time and characters in a task, on the account row (`focus_tasks` is no longer used; a stored length that is no longer a choice reads as the default), sent with the page. The account page changes them with a form, like its other actions; the app with `PUT /api/v1/focus` |
 | Shared rules | `list.js` and `focus.js` are plain scripts in `public/`, not bundled, so that the app can copy them |
 | Saving and polling | `client/sync.ts` has no DOM: it is tested with the server's replies scripted |
 | Another account in the browser | Every call carries `X-Account` ([spec 6.1](01-server-specs.md#61-rules-for-every-call)) |

@@ -7,7 +7,7 @@ A free, invite-only note service that keeps a few small plain-text notes in step
 ## What it does
 
 - Accounts by invitation. The server holds no passwords and sends no email.
-- A few plain-text notes per account, including **Focus** notes (a very short task list).
+- A few plain-text notes per account, including a **Focus** (a task list with countdowns) and a **Reminders** list that the desktop app rings.
 - Sync between computers and the web page. The last save wins, and replaced text is kept as a backup.
 - Admin pages for invitations, account management and limits. They never show the text of a note.
 

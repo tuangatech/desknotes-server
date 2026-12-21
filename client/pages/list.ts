@@ -3,7 +3,7 @@
 
 import { titleOf } from "../../src/notes/text";
 import { focusCard } from "../clock";
-import { reminderCard } from "../tasks";
+import { MOST_MARKS, reminderCard } from "../tasks";
 import { isFixed } from "../../src/notes/fixed";
 import { el, make, pageData, when } from "../dom";
 import { sendDrafts } from "../leftover";
@@ -56,9 +56,9 @@ function card(note: Listed, unsent: string | undefined): HTMLElement {
     const { title: task, done, of } = focusCard(text, readClocks(account)[note.uid] ?? []);
     title.textContent = task;
     if (of > 0) {
-      // A dash for each task, filled for those done.
+      // A dash for each task, filled for those done: none when there are many.
       const dashes = make("b", "");
-      for (let i = 0; i < of; i++) dashes.append(make("i", i < done ? "on" : ""));
+      if (of <= MOST_MARKS) for (let i = 0; i < of; i++) dashes.append(make("i", i < done ? "on" : ""));
       dashes.setAttribute("aria-hidden", "true");
       meta.append(make("span", "done-of", dashes, `${done} of ${of}`));
     }

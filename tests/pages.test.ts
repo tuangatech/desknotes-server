@@ -215,19 +215,19 @@ describe("one note", () => {
 });
 
 describe("the Focus settings", () => {
-  const chosen = { minutes: 15, tasks: 4, chars: 20 };
+  const chosen = { minutes: 15, chars: 50 };
   const putFocus = (user: Awaited<ReturnType<typeof newAccount>>, json: unknown) =>
     user.call("PUT", "/api/v1/focus", { json });
 
   it("are the defaults until chosen, and come with the list", async () => {
     const user = await newAccount();
     const list = async () => (await (await user.list()).json<{ focus: unknown }>()).focus;
-    expect(await list()).toEqual({ minutes: 20, tasks: 3, chars: 30 });
+    expect(await list()).toEqual({ minutes: 20, chars: 40 });
     expect((await putFocus(user, chosen)).status).toBe(200);
     expect(await list()).toEqual(chosen);
   });
 
-  it.each([{ ...chosen, minutes: 11 }, { ...chosen, tasks: "4" }, { minutes: 15 }, null])(
+  it.each([{ ...chosen, minutes: 11 }, { ...chosen, chars: 20 }, { minutes: 15 }, null])(
     "take only the values offered: %j",
     async (json) => {
       const user = await newAccount();
@@ -235,6 +235,21 @@ describe("the Focus settings", () => {
       expect((await accountRow(user.id))!["focus_minutes"]).toBeNull();
     },
   );
+
+  it("ignore the number of tasks an older client sends, which is no longer limited", async () => {
+    const user = await newAccount();
+    const reply = await putFocus(user, { ...chosen, tasks: 4 });
+    expect(reply.status).toBe(200);
+    expect(await reply.json()).toEqual(chosen);
+    expect(await accountRow(user.id)).toMatchObject({ focus_tasks: null });
+  });
+
+  it("fall back to the default for a length chosen before the choices changed", async () => {
+    const user = await newAccount();
+    await env.DB.prepare("UPDATE accounts SET focus_chars = 20 WHERE id = ?1").bind(user.id).run();
+    const list = (await (await user.list()).json<{ focus: unknown }>()).focus;
+    expect(list).toEqual({ minutes: 20, chars: 40 });
+  });
 
   it("count as a write, and keep to the day's limit", async () => {
     const user = await newAccount();
@@ -249,9 +264,9 @@ describe("the Focus settings", () => {
 
   it("are saved by the account page", async () => {
     const user = await newAccount();
-    const reply = await user.web("POST", "/account/focus", { form: { minutes: "30", tasks: "5", chars: "40" } });
+    const reply = await user.web("POST", "/account/focus", { form: { minutes: "30", chars: "30" } });
     expect(reply.headers.get("Location")).toBe("/account#focus");
-    expect(await accountRow(user.id)).toMatchObject({ focus_minutes: 30, focus_tasks: 5, focus_chars: 40 });
+    expect(await accountRow(user.id)).toMatchObject({ focus_minutes: 30, focus_chars: 30 });
     expect((await user.web("POST", "/account/focus", { form: { minutes: "1" } })).status).toBe(422);
   });
 });
