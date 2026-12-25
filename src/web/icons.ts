@@ -12,9 +12,8 @@ const PATHS = {
   person: "M12 4a4 4 0 1 0 0 8a4 4 0 0 0 0-8M4.500 20c1-4 4-6 7.500-6s6.500 2 7.500 6",
   grid: "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z",
   trash: "M5 7h14M10 7V5h4v2M7 7l1 12.500h8L17 7",
-  note: "M6 3.500h8.500L19 8v12.500H6zM14 3.500v5h5M9 12.500h7M9 16h5",
-  play: "M8 5l11 7-11 7z",
-  bell: "M6 16v-5a6 6 0 0 1 12 0v5l1.500 2h-15zM10 20.500a2 2 0 0 0 4 0",
+  play: "M8 5.5l11 6.5-11 6.5z",
+  bell: "M6 16V10.5a6 6 0 0 1 12 0V16l1.5 2h-15zM10 20.5h4M12 4.5V3",
 };
 
 export const icon = (name: keyof typeof PATHS) =>

@@ -1,4 +1,4 @@
-// Sends the drafts left by pages that could not: from All notes, and before signing out.
+// Sends the drafts left by pages that could not: from My desk, and before signing out.
 
 import type { connect } from "./server";
 import { drafts, writeDraft, type StoredDraft } from "./store";

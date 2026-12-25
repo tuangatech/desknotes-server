@@ -29,6 +29,5 @@ declare var FocusRules: {
   allowed(before: string, after: string, limits?: FocusLimits): boolean;
   /** What an edit may leave: typing past a limit undone, a paste cut at it. */
   limit(before: string, after: string, caret: number, limits?: FocusLimits): { text: string; caret: number };
-  MAX_TASKS: number;
   MAX_CHARS: number;
 };

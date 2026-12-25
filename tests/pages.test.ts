@@ -84,7 +84,7 @@ describe("what a page says about the service", () => {
   });
 });
 
-describe("All notes", () => {
+describe("My desk", () => {
   it("gives the page the notes and the text of each Focus, and of no other note", async () => {
     const user = await newAccount();
     await user.save("a", "a note's text\nsecond line");
@@ -95,12 +95,21 @@ describe("All notes", () => {
     expect(JSON.stringify(data.notes)).not.toContain("second line");
   });
 
-  it("gives the text of each Reminder too, and offers a new one", async () => {
+  it("has the Focus and Reminders cards with nothing stored, and + Note with no menu", async () => {
+    const user = await newAccount();
+    const page = await text(user.web("GET", "/notes"));
+    expect(page).toContain("<h1>My desk</h1>");
+    expect(page).toMatch(/data-desk="focus"[\s\S]*data-desk="reminder"/);
+    expect(page).toContain('id="new-note" class="button" href="/notes/new"');
+    expect(page).not.toContain("<details");
+    expect(await user.count()).toBe(1);
+  });
+
+  it("gives the text of each Reminder too", async () => {
     const user = await newAccount();
     await user.put("r", "[3pm] Call Sam", 0, { kind: "reminder" });
     const page = await text(user.web("GET", "/notes"));
     expect(dataOf<{ texts: Record<string, string> }>(page).texts).toEqual({ r: "[3pm] Call Sam" });
-    expect(page).toContain('href="/notes/r"><span class="chip reminder"');
   });
 
   it("shows Get started until a computer has connected", async () => {
@@ -149,11 +158,11 @@ describe("one note", () => {
     expect(await user.count()).toBe(1);
   });
 
-  it("offers the Focus and the Reminders in the New menu, the older one if there is no fixed one", async () => {
+  it("opens the Focus and Reminders cards on the fixed notes, or the older ones", async () => {
     const user = await newAccount();
     const links = async () => {
       const page = await text(user.web("GET", "/notes"));
-      return [/href="([^"]*)"><span class="chip focus"/.exec(page)?.[1], /href="([^"]*)"><span class="chip reminder"/.exec(page)?.[1]];
+      return ["focus", "reminder"].map((kind) => new RegExp(`data-desk="${kind}"[^>]*>\\s*<a href="([^"]*)"`).exec(page)?.[1]);
     };
     expect(await links()).toEqual(["/notes/focus?kind=focus", "/notes/reminders?kind=reminder"]);
     // Notes of those kinds from before: the one changed last.

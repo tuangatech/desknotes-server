@@ -48,7 +48,7 @@ The desktop app is for Windows and Mac, built with Tauri 2, in [tuangatech/deskn
 - One small window per note, optionally always on top, with a tray icon.
 - The first line of a note is shown as its heading.
 - A Focus window shows each line as a task card with a countdown clock. Clocks stay on each computer. The Focus settings (section 9.5) belong to the account, and can be changed in the app too.
-- **All notes** lists the notes, opens and deletes them, and holds Settings (server address, token and Focus settings).
+- **My desk** lists the notes, opens and deletes them, and holds Settings (server address, token and Focus settings).
 - It keeps a local copy of every note, so it works offline and sends the text later.
 - The token is kept in the Windows Credential Manager or the macOS Keychain. All requests are made from Rust.
 - While it runs, also with every window hidden, it asks for the list of notes on a timer the server sets and when a window becomes active (sections 8.1 and 8.2). It fetches only notes whose version changed. Note windows have no timer of their own.
@@ -312,7 +312,7 @@ The desktop app and the web page both do this.
 |---|---|
 | The app starts | The list of notes, and each open note |
 | A note window becomes active (a click, Alt+Tab) | That note, and the list |
-| **All notes** becomes active | The list, then every open note that changed |
+| **My desk** becomes active | The list, then every open note that changed |
 | A closed note is opened | That note |
 | The network comes back | Each open note |
 | The timer, below | The list, then every open note that changed |
@@ -364,7 +364,7 @@ An admin changes these on `/admin/settings`. They travel in the list reply, unde
 | `max_note_chars` | 20 000 | says "Too long to save" over this; it never cuts text |
 | `latest_app` | none | offers the update, with a link to the app's own releases page |
 | `min_app` | none | says that an update is needed; it keeps working |
-| `notice` | empty | shows it as plain text (at most 200 characters) in **All notes** |
+| `notice` | empty | shows it as plain text (at most 200 characters) in **My desk** |
 
 Until it has read them, the app uses these defaults. The server sends no addresses, markup or code.
 
@@ -372,7 +372,7 @@ Until it has read them, the app uses these defaults. The server sends no address
 
 Server-rendered pages with a little script, usable at 320 px wide and on a desktop. Own stylesheet, no CDN. The pages follow the system's light or dark setting; a note keeps its own colour in both.
 
-The note pages look and work like the desktop app. Mockups: [All notes](mockups/1-all-notes.png), [a note](mockups/2-note.png), [a Focus](mockups/3-focus.png), [editing a Focus, and the menu](mockups/4-edit-and-menu.png), [the colours](mockups/5-colours.png). The other pages: [homepage](mockups/6-home.png), [download](mockups/7-download.png), [invitation and sign-in](mockups/8-sign-in.png), [account](mockups/9-account.png), [guide and privacy](mockups/10-guide-privacy.png), [dark](mockups/15-dark.png).
+The note pages look and work like the desktop app. Mockups: [the list, before it became My desk](mockups/1-all-notes.png), [a note](mockups/2-note.png), [a Focus](mockups/3-focus.png), [editing a Focus, and the menu](mockups/4-edit-and-menu.png), [the colours](mockups/5-colours.png). The other pages: [homepage](mockups/6-home.png), [download](mockups/7-download.png), [invitation and sign-in](mockups/8-sign-in.png), [account](mockups/9-account.png), [guide and privacy](mockups/10-guide-privacy.png), [dark](mockups/15-dark.png).
 
 ### 9.1 Public
 
@@ -401,7 +401,7 @@ After signing in, the browser is on `/notes`. Until the first computer has conne
 
 | Page or action | Shows / does |
 |---|---|
-| `GET /notes` | All notes (9.3) |
+| `GET /notes` | My desk (9.3) |
 | `GET /notes/new`, `?kind=focus`, `?kind=reminder` | Redirects to a new uid, for a note, a Focus or a Reminder. Nothing is stored until something is typed |
 | `GET /notes/{uid}` | One note (9.4), one Focus (9.5) or one Reminder (9.6) |
 | `GET /account` | computers with **Revoke**, **Make a token**, **New account key**, Focus settings (9.5), storage used, **Download my data**, **Sign out everywhere**, **Delete account** |
@@ -419,21 +419,44 @@ Actions that destroy something ask for confirmation. Deleting the account asks t
 
 Times are shown in the viewer's own time zone: the time of day for today, otherwise the date.
 
-### 9.3 All notes
+### 9.3 My desk
 
-- A header: **Notes**, **+ New** (**New note**, **Focus** and **Reminders**; only **New note** is stopped by the note limit). **Focus** and **Reminders** open the fixed note of that kind. If there is none, but an older one of that kind exists, they open the one changed last; otherwise they open the fixed note, which the first text typed makes and a person icon that opens `/account`.
-- One column of cards, each in its note's colour. **`main` is first**, marked **Main**; the others follow, newest change first.
-- A note's card shows its title and time.
-- A Focus card has no pattern. It shows the task it is at (the one whose clock runs or is paused, else the first not done, else "All done"), the time, and "2 of 4" with a bar of marks (no bar above 8 tasks).
-- A Reminder card shows its first line not ticked, as written with its time in brackets, else **All done**; **New reminder** while it has no line. No count and no bar: a repeating reminder (`[Tue Thu 3pm] Standup`) is never ticked.
+The list of notes, laid out as **My desk** in the desktop app.
+
+**From the top**
+
+- A header: **My desk**, **+ Note**, and a person icon that opens `/account`. There is no menu. **+ Note** opens an empty note; it is stored once something is typed.
+- The **Focus** card and the **Reminders** card, always there.
+- A small **Notes** label and the note cards. Both are hidden when there are no note cards.
+
+**The Focus and Reminders cards**
+
+- Which note a card shows: the fixed note of its kind (section 4.4); if there is none, the older note of that kind changed last; if there is none of those either, the card is empty and opens the fixed note, which the first text typed makes. Drawing the card stores nothing.
+- Each is in its note's colour (the lighter paper on the Focus). Its sign, a play or a bell on a small square, is in the same colour.
+- Line 1: the sign, the name **Focus** or **Reminders**, and **Not saved** when it applies.
+- Line 2, cut with an ellipsis: for the Focus, the task whose clock runs or is paused, else the first not done, else "All done"; for the Reminders, the next reminder and its time. At the far right, the number of items still open, or a grey check when there are none. An empty card has only the check.
+
+**The next reminder**
+
+- Of the items not ticked, the one whose time comes next. If none has a time to come: the first item without a time, else the first item not ticked.
+- It is named without its bracket (`[10:00] Standup` shows "Standup" and "10:00"; "Reminder" when the line has only the bracket). When every item is ticked, line 2 is empty.
+- The time is the next time it falls: the time of day for today, the day and time within the next six days, else the date. A date that has passed shows as it was, with **Missed** when it is a day old or more.
+- Brackets are read in the browser, in its own time zone, by the app's rules (`schedule.ts`, copied from the app). The server never reads them. The card is drawn again each minute.
+- The web does not ring, so unlike the app it does not put a reminder that has rung first. The app ticks a one-time reminder once it has rung; until it has run, the web moves a time without a date on to its next day.
+
+**Note cards**
+
+- One column, each card in its note's colour, on two lines. **`main` is first**, marked **Main**; the others follow, newest change first.
+- A note's card shows its title and time. The two notes shown above are not repeated.
+- An older Focus or Reminders note (another id than the fixed one) has a card here: the task or reminder it is at, the time it was changed, and the number open or the grey check. One with no items says **New focus** or **New reminder**; with all ticked, **All done**.
 - A card with text not yet sent says **Not saved**.
-- The limit is not shown while there is room. At the limit **New** is gone, and one line under the cards says why: delete a note to make another.
+- The limit is not shown while there is room. At the limit **+ Note** is gone, and one line under the cards says why: delete a note to make another. The Focus and Reminders cards are not affected.
 
 ### 9.4 A note
 
-- The whole page is the note's paper. The header has **‹ Notes** (a back link, 44 px tall, its label shown at every width) and a palette button. **+** (a new note) is a round button floating at the bottom left, as in the desktop app, with a darker shade when the pointer is over it; the text scrolls clear of it.
+- The whole page is the note's paper. The header has **‹ My desk** (a back link, 44 px tall, its label shown at every width) and a palette button. **+** (a new note) is a round button floating at the bottom left, as in the desktop app, with a darker shade when the pointer is over it; the text scrolls clear of it.
 - **The first line is the heading.** It is one plain-text editor, never HTML.
-- The palette button opens the **7 colours** (yellow, green, pink, purple, blue, gray, charcoal), **All notes** and **Delete…**. A note with no colour, or a name the page does not know, is blue. A colour picked before the note is first stored is sent after that save.
+- The palette button opens the **7 colours** (yellow, green, pink, purple, blue, gray, charcoal), **My desk** and **Delete…**. A note with no colour, or a name the page does not know, is blue. A colour picked before the note is first stored is sent after that save.
 - **Delete…** (not on `main`) asks first, and says that the note cannot be brought back here. It sends unsent text, then deletes and returns to the list.
 - A status line: "Saved · just now", "Unsaved changes", "Not saved, retrying…", "Signed out", "Too long to save" over `max_note_chars`. The page never cuts text.
 - While visible it follows sections 8.1 and 8.2.
@@ -453,7 +476,7 @@ A Focus is a task list: one task a line, as many as you like; only the length of
 
 **Showing** (the usual one)
 
-- The header: **All notes**, "2 of 4 done" with a bar of marks, one for each task, up to 8 tasks (more, and the count alone), a pencil and the palette button. **+** (a new note) floats at the bottom left as on a note, and is hidden while the tasks are edited.
+- The header: **‹ My desk**, "2 of 4 done" with a bar of marks, one for each task, up to 8 tasks (more, and the count alone), a pencil and the palette button. **+** (a new note) floats at the bottom left as on a note, and is hidden while the tasks are edited.
 - The task whose clock runs or is paused is at the top, with a large dial and the time left. The dial pauses it and goes on. The last tenth of the time is shown in red.
 - The other tasks are rows: a circle that marks the task done, its text, and a play button. A done task has a filled check and its text crossed out; pressing the check asks "Run this again?".
 - One clock runs at a time, over all Focus notes. At zero the task is ticked, and a sound plays if the page is open.

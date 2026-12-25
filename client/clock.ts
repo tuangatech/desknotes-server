@@ -136,7 +136,7 @@ export function doneEdit(text: string, task: Task): ListEdit {
   return { from: start + marker.length, to: start + marker.length, insert: "[x] " };
 }
 
-/** What the card of a Focus in All notes says: the task it is at and how far it has got. */
+/** What the card of a Focus on My desk says: the task it is at and how far it has got. */
 export function focusCard(text: string, clocks: Clock[]): { title: string; done: number; of: number } {
   const tasks = tasksOf(text);
   const done = tasks.filter((task) => task.done).length;

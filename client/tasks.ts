@@ -28,17 +28,6 @@ export function tasksOf(text: string): Task[] {
   });
 }
 
-/**
- * What the card of a Reminder in the list says: its first line not ticked, as written, with its time;
- * "All done" when every line is ticked, and "New reminder" when there is none. No count: a repeating
- * reminder is never ticked.
- */
-export function reminderCard(text: string): string {
-  const items = tasksOf(text);
-  if (items.length === 0) return "New reminder";
-  return items.find((item) => !item.done)?.text ?? "All done";
-}
-
 /** The length of the task on the line at `pos`; 0 when that line is no task. */
 export function lengthAt(text: string, pos: number): number {
   const start = pos > 0 ? text.lastIndexOf("\n", pos - 1) + 1 : 0;

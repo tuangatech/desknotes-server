@@ -7,7 +7,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { doneEdit, followed, focusCard, leftOf, reopenEdit, started, timeText, type Clocks } from "../client/clock";
 import { kindFor, openTarget } from "../src/notes/fixed";
 import { NoteSync, type Draft, type Reply, type Start } from "../client/sync";
-import { MOST_MARKS, reminderCard, tasksOf } from "../client/tasks";
+import { reminderCard } from "../client/reminder";
+import { MOST_MARKS, tasksOf } from "../client/tasks";
 import { changeBetween, moved } from "../client/text";
 
 beforeEach(() => vi.useFakeTimers());
@@ -247,11 +248,26 @@ describe("a Focus", () => {
     expect(timeText(61_500)).toBe("1:02");
   });
 
-  it("says on a Reminder's card its first line not ticked, with its time and no count", () => {
-    expect(reminderCard("[3pm] Call Sam\n* [x] [Tue Thu 3pm] Standup")).toBe("[3pm] Call Sam");
-    expect(reminderCard("* [x] [3pm] Call Sam\n[Tue Thu 3pm] Standup")).toBe("[Tue Thu 3pm] Standup");
-    expect(reminderCard("* [x] One\n* [x] Two")).toBe("All done");
-    expect(reminderCard("\n  \n")).toBe("New reminder");
+  // Thursday 24 December 2026, noon, by this computer's clock.
+  const now = new Date(2026, 11, 24, 12, 0).getTime();
+  const at = (text: string) => reminderCard(text, now);
+
+  it("names on the Reminders card the one that comes next, with its time and how many are open", () => {
+    expect(at("[3pm] Call Sam\n[1pm] Standup\n* [x] [12:30pm] Done")).toEqual({ title: "Standup", at: "13:00", open: 2, of: 3 });
+    expect(at("[10:00] Standup")).toMatchObject({ title: "Standup", at: "Fri 10:00" });
+    expect(at("[Tue 3pm] Weekly\n[12/28 9am] Once")).toMatchObject({ title: "Once", at: "Mon 09:00" });
+    expect(at("[3pm]")).toMatchObject({ title: "Reminder", at: "15:00" });
+  });
+
+  it("puts a plain item before a date that has passed, and says one a day old was missed", () => {
+    expect(at("[12/1/2026 9am] Gone\nBuy milk")).toEqual({ title: "Buy milk", at: "", open: 2, of: 2 });
+    expect(at("[12/1/2026 9am] Gone")).toMatchObject({ title: "Gone", at: "Missed Dec 1" });
+    expect(at("[12/24/2026 9am] This morning")).toMatchObject({ title: "This morning", at: "09:00" });
+  });
+
+  it("names nothing when none is open", () => {
+    expect(at("* [x] One\n* [x] [3pm] Two")).toEqual({ title: null, at: "", open: 0, of: 2 });
+    expect(at("\n  \n")).toEqual({ title: null, at: "", open: 0, of: 0 });
   });
 
   it("opens the fixed Focus and Reminders, or the older one", () => {

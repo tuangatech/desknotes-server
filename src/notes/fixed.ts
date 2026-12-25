@@ -19,7 +19,7 @@ export function kindFor(uid: string, asked: Kind): Kind {
 }
 
 /**
- * Where "Focus" or "Reminders" in the New menu goes: the fixed note. If there is none, but a note of
+ * Where the Focus or Reminders card of My desk goes: the fixed note. If there is none, but a note of
  * that kind from before exists, the one changed last; `notes` is newest first. Otherwise the fixed
  * note, which is made by the first text typed.
  */

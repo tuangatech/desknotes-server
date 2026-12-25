@@ -36,6 +36,14 @@ const getStarted = html`<section class="card started">
 <p class="soft small">On a phone there is nothing to install: add this page to your home screen.</p>
 </section>`;
 
+/** The Focus or Reminders card at the top of My desk. The script fills its second line. */
+const deskCard = (kind: "focus" | "reminder", notes: Parameters<typeof openTarget>[1]) => html`<li class="note-card" data-desk="${kind}" data-kind="${kind}" data-color="blue">
+<a href="${openTarget(kind, notes)}">
+<span class="row"><span class="chip">${icon(kind === "focus" ? "play" : "bell")}</span><span class="title">${kind === "focus" ? "Focus" : "Reminders"}</span><span class="badge warn" hidden>Not saved</span></span>
+<span class="row at"><span class="what"></span><span class="time"></span><span class="open"></span></span>
+</a>
+</li>`;
+
 export const notePages = new Hono<AppEnv>();
 
 notePages.get("/", signedIn("active"), async (c) => {
@@ -49,21 +57,17 @@ notePages.get("/", signedIn("active"), async (c) => {
   ]);
   return page(
     c,
-    "Notes",
+    "My desk",
     html`<div class="list">
 <header class="list-head">
-<h1>Notes</h1>
-<details id="new" class="drop">
-<summary class="button">${icon("plus")} New</summary>
-<div class="menu">
-<a id="new-note" href="/notes/new"><span class="chip">${icon("note")}</span> New note</a>
-<a href="${openTarget("focus", list.notes)}"><span class="chip focus">${icon("play")}</span> Focus</a>
-<a href="${openTarget("reminder", list.notes)}"><span class="chip reminder">${icon("bell")}</span> Reminders</a>
-</div>
-</details>
+<h1>My desk</h1>
+<a id="new-note" class="button" href="/notes/new">${icon("plus")} Note</a>
 <a class="button icon" href="/account" title="Account" aria-label="Account">${icon("person")}</a>
 </header>
+<ul class="cards fixed">${deskCard("focus", list.notes)}${deskCard("reminder", list.notes)}</ul>
+<h2 id="label" class="label" hidden>Notes</h2>
 <ul id="cards" class="cards"></ul>
+<template id="check">${icon("check")}</template>
 ${connected ? "" : getStarted}
 <p id="count" class="soft count" hidden></p>
 <noscript><p class="error">The notes need JavaScript.</p></noscript>
@@ -106,7 +110,7 @@ notePages.get("/new", signedIn("active"), async (c) => {
 /** The header, the editors and the menu of one note or Focus: the script fills them. */
 const noteFrame = (permanent: boolean) => html`<div class="paper">
 <header class="head">
-<a class="back" href="/notes">${icon("back")}<span>Notes</span></a>
+<a class="back" href="/notes">${icon("back")}<span>My desk</span></a>
 <span id="progress" class="progress" hidden><span id="segments"></span><span id="tally"></span></span>
 <span id="editing" class="soft" hidden>Editing</span>
 <span class="push"></span>
@@ -118,7 +122,7 @@ const noteFrame = (permanent: boolean) => html`<div class="paper">
 <div class="swatches">${COLORS.map(
   (color) => html`<button type="button" data-color="${color}" title="${color}" aria-label="${color}"></button>`,
 )}</div>
-<a href="/notes">${icon("grid")} All notes</a>
+<a href="/notes">${icon("grid")} My desk</a>
 ${permanent ? "" : html`<button id="delete" type="button" class="bad">${icon("trash")} Delete…</button>`}
 </div>
 <p id="gone" class="notice" hidden>This note was deleted. It cannot be edited.</p>
@@ -142,7 +146,7 @@ ${permanent ? "" : html`<button id="delete" type="button" class="bad">${icon("tr
 
 notePages.get("/:uid", signedIn("active"), async (c) => {
   const uid = c.req.param("uid");
-  if (!validUid(uid)) return message(c, "Not found", "There is no such note.", 404, ["/notes", "All notes"]);
+  if (!validUid(uid)) return message(c, "Not found", "There is no such note.", 404, ["/notes", "My desk"]);
   const account = c.get("account");
   const [{ note }, settings, focus] = await Promise.all([
     readNote(account, store(c.env), uid),

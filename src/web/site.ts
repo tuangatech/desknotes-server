@@ -170,7 +170,7 @@ ${topic(
 <ol class="numbered">
 <li><b class="step-title">Make a token</b> <span class="soft">Open <a href="/account">your account</a>, type a name such as “Work laptop”, press Make a token.</span></li>
 <li><b class="step-title">Copy it</b> <span class="soft">It is shown once. If you lose it, revoke it and make another.</span></li>
-<li><b class="step-title">Paste it into the app</b> <span class="soft">In All notes, open Settings, paste the token and press Connect.</span></li>
+<li><b class="step-title">Paste it into the app</b> <span class="soft">In My desk, open Settings, paste the token and press Connect.</span></li>
 </ol>
 <div class="tile paper-yellow"><h3>Good to know</h3><p>A token can read and write your notes and Focus settings, and nothing else. It cannot open your account page or download your data.</p></div>`,
 )}
@@ -195,7 +195,7 @@ ${topic(
   "focus",
   html`<p>A Focus is a short task list, one task a line. The pencil edits the tasks; the play button starts a task’s clock. One clock runs at a time, and at zero the task is ticked.</p>
 <p>A Focus has no limit on tasks. The task time and the length of a task are set on <a href="/account">your account page</a> or in the app. A clock stays on the device that started it.</p>
-<p>There is one Focus and one Reminders. Open them from <strong>New</strong> in All notes.</p>`,
+<p>There is one Focus and one Reminders. They are the two cards at the top of <strong>My desk</strong>.</p>`,
 )}
 ${topic(
   "reminders",
