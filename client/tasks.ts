@@ -28,6 +28,10 @@ export function tasksOf(text: string): Task[] {
   });
 }
 
+/** The text with a line put at its end. */
+export const appended = (text: string, line: string): string =>
+  `${text}${text === "" || text.endsWith("\n") ? "" : "\n"}${line}`;
+
 /** The length of the task on the line at `pos`; 0 when that line is no task. */
 export function lengthAt(text: string, pos: number): number {
   const start = pos > 0 ? text.lastIndexOf("\n", pos - 1) + 1 : 0;

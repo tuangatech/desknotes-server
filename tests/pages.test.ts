@@ -199,6 +199,11 @@ describe("one note", () => {
     const page = await text(user.web("GET", location));
     expect(dataOf(page)).toMatchObject({ kind: "reminder", version: 0, content: "" });
     expect(page).toContain("They ring in the desktop app, not here.");
+    // + Reminder takes the place of + on a Reminder, and on no other page.
+    expect(page).toContain('id="write-reminder"');
+    expect(page).toContain('<dialog id="reminder">');
+    expect(page).not.toContain('id="add"');
+    expect(await text(user.web("GET", "/notes/main"))).not.toContain('id="write-reminder"');
     // The kind is stored with the first save, and from then on the page does not need to be told.
     const uid = location.split("/").pop()!.split("?")[0]!;
     await user.put(uid, "[3pm] Call Sam", 0, { kind: "reminder" });

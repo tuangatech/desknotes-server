@@ -107,8 +107,47 @@ notePages.get("/new", signedIn("active"), async (c) => {
   return redirect(openTarget(kind, notes));
 });
 
+const DAYS = [
+  [1, "Monday"],
+  [2, "Tuesday"],
+  [3, "Wednesday"],
+  [4, "Thursday"],
+  [5, "Friday"],
+  [6, "Saturday"],
+  [0, "Sunday"],
+] as const;
+
+/** The form behind + Reminder (spec 9.6): it only writes a line of the text. */
+const reminderDialog = html`<dialog id="reminder">
+<form novalidate>
+<h2>New reminder</h2>
+<label class="field">What <input id="reminder-what" type="text" autocomplete="off"></label>
+<div class="often" role="radiogroup" aria-label="How often">
+<label><input type="radio" name="often" value="once" checked> Once</label>
+<label><input type="radio" name="often" value="repeat"> Repeat</label>
+</div>
+<label class="field" data-show="repeat">Repeat
+<select id="reminder-repeat">
+<option value="daily">Every day</option>
+<option value="weekday">Weekdays</option>
+<option value="days">Chosen days</option>
+<option value="monthly">Monthly</option>
+<option value="yearly">Yearly</option>
+</select></label>
+<div class="days" data-show="days" role="group" aria-label="Days">${DAYS.map(
+  ([day, name]) => html`<button type="button" data-day="${day}" aria-pressed="false" aria-label="${name}">${name[0]}</button>`,
+)}</div>
+<label class="field" data-show="month">Day <input id="reminder-of-month" type="number" min="1" max="31"></label>
+<label class="field" data-show="date">Date <input id="reminder-date" type="date"></label>
+<label class="field">At <input id="reminder-time" type="time"></label>
+<p class="writes">Writes: <code id="reminder-writes"></code></p>
+<p id="reminder-problem" role="alert"></p>
+<div class="actions"><button id="reminder-cancel" type="button">Cancel</button><button type="submit" class="primary">Add</button></div>
+</form>
+</dialog>`;
+
 /** The header, the editors and the menu of one note or Focus: the script fills them. */
-const noteFrame = (permanent: boolean) => html`<div class="paper">
+const noteFrame = (permanent: boolean, kind: Kind) => html`<div class="paper">
 <header class="head">
 <a class="back" href="/notes">${icon("back")}<span>My desk</span></a>
 <span id="progress" class="progress" hidden><span id="segments"></span><span id="tally"></span></span>
@@ -133,7 +172,11 @@ ${permanent ? "" : html`<button id="delete" type="button" class="bad">${icon("tr
 <textarea id="tasks" aria-label="Tasks, one a line" autocapitalize="sentences" hidden></textarea>
 <div id="limits" class="limits" hidden><span id="length"></span><span id="count"></span></div>
 <p id="status" role="status"></p>
-<a id="add" href="/notes/new" title="New note" aria-label="New note">${icon("plus")}</a>
+${
+  kind === "reminder"
+    ? html`<button id="write-reminder" type="button">${icon("plus")} Reminder</button>${reminderDialog}`
+    : html`<a id="add" href="/notes/new" title="New note" aria-label="New note">${icon("plus")}</a>`
+}
 <dialog id="confirm">
 <form method="dialog">
 <h2>Delete this note?</h2>
@@ -160,7 +203,7 @@ notePages.get("/:uid", signedIn("active"), async (c) => {
   const nonce = crypto.getRandomValues(new Uint8Array(16)).toBase64();
   c.set("styleNonce", nonce);
   const title = kind === "note" ? titleOf(content) : titleOf(content).replace(/^\[[ x]\]\s*/i, "");
-  return page(c, title || LABELS[kind], noteFrame(uid === "main" || isFixed(uid)), {
+  return page(c, title || LABELS[kind], noteFrame(uid === "main" || isFixed(uid), kind), {
     nav: "none",
     layout: "paper",
     color,

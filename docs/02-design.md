@@ -212,7 +212,7 @@ How [spec 9.3 to 9.5](01-server-specs.md#93-all-notes) is built.
 |---|---|
 | Who draws | The Worker sends the page with its data as JSON in a `<script type="application/json">`, escaped; the page's script draws it. Changes go through `/api/v1` with the cookie |
 | Focus and Reminders cards | My desk reads and decrypts the text of Focus and Reminders notes only, and sends it with the page, so a card needs no extra request. The API's list still never reads text. The server draws the two fixed cards empty and the script fills them; no record is made for them |
-| Reminder times | Read in the browser: `client/schedule.ts` is the app's `src/schedule.ts` with type fixes only, and `client/reminder.ts` picks the next reminder. The server never reads them |
+| Reminder times | Read in the browser: `client/schedule.ts` is the app's `src/schedule.ts` with type fixes only, and `client/reminder.ts` picks the next reminder. The server never reads them. The **+ Reminder** form writes its line with `client/reminder-choice.ts`, copied the same way |
 | Editor | CodeMirror 6, with the first line styled as the heading. A Focus is edited in a plain textarea |
 | Build | `npm run build` bundles `client/` with esbuild. `wrangler.jsonc` runs it (`build.command`) before `dev` and `deploy`. The bundles are not in git |
 | Editor's styles | CodeMirror adds a `<style>` element, which the policy of section 8.3 refuses. The note page gets a new nonce on every reply, allowed by `style-src` and given to the editor Checked in a browser on a local server |

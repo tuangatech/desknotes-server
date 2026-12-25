@@ -200,7 +200,7 @@ ${topic(
 ${topic(
   "reminders",
   html`<p>A Reminder is a list, one reminder on each line, that starts with its time in brackets: <code>[3pm] Call Sam</code> or <code>[Tue Thu 3pm] Standup</code>. The desktop app rings it at that time.</p>
-<p>The web page only shows and edits the text. Nothing rings in a browser or on a phone.</p>`,
+<p>On the web, <strong>+ Reminder</strong> writes a line for you, or type it yourself. Nothing rings in a browser or on a phone.</p>`,
 )}
 ${topic(
   "text",

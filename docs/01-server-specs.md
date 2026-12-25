@@ -504,7 +504,8 @@ A change reaches other devices the next time they read the list. A new time is f
 
 A Reminder is a list, one reminder on each line, that starts with its time in brackets: `[3pm] Call Sam`, `[Tue Thu 3pm] Standup`. The desktop app rings it at that time. The server and the web page only store, show and edit the text: nothing rings in a browser or on a phone, and the page says so.
 
-- The page is the note's paper with a plain textarea and the hint "One reminder on each line, like [3pm] Call Sam or [Tue Thu 3pm] Standup. They ring in the desktop app, not here." It has no typing limits, other than `max_note_chars`. **+** makes a new note.
+- The page is the note's paper with a plain textarea and the hint "One reminder on each line, like [3pm] Call Sam or [Tue Thu 3pm] Standup. They ring in the desktop app, not here." It has no typing limits, other than `max_note_chars`.
+- **+ Reminder**, at the bottom left in place of **+**, opens a form as in the desktop app: **What**, once or repeating (every day, weekdays, chosen days, monthly, yearly), date and time. It shows the line it **writes**, and **Add** puts that line at the end of the text; no API change. While something is missing, **Add** says what. A line cannot be opened in the form again: it is changed as text.
 - A ticked line (`[x]`) is done. The paper is the note's own colour, with no pattern.
 - A new Reminder is stored by its first save, like any note, with `kind: "reminder"`. Older clients show one as a plain note and do not change its kind.
 

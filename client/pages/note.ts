@@ -4,9 +4,11 @@ import { isFixed } from "../../src/notes/fixed";
 import { el, pageData } from "../dom";
 import { noteEditor, type NoteEditor } from "../editor";
 import { focusView, type FocusSettings, type FocusView } from "../focus-view";
+import { reminderForm } from "../reminder-form";
 import { connect } from "../server";
 import { readClocks, readDraft, writeClocks, writeDraft } from "../store";
 import { NoteSync, type Calls } from "../sync";
+import { appended } from "../tasks";
 import { changeBetween, moved } from "../text";
 
 interface Data {
@@ -86,6 +88,9 @@ function draw(): void {
   el("#gone").hidden = !lockedBy(sync.deleted);
   el("#conflict").hidden = !sync.conflict;
   const locked = lockedBy(sync.deleted);
+  // A Reminder that cannot be edited takes no new line.
+  const write = document.getElementById("write-reminder");
+  if (write) write.hidden = locked;
   if (editor) editor.readOnly = locked;
   else if (tasks.readOnly !== locked) {
     tasks.readOnly = locked;
@@ -125,6 +130,12 @@ if (kind === "focus") {
     if (!composingText && !(event as InputEvent).isComposing) sync.edited(tasks.value);
   });
   if (data.version === 0) tasks.focus();
+  reminderForm((line) => {
+    if (tasks.readOnly) return;
+    tasks.value = appended(tasks.value, line);
+    tasks.scrollTop = tasks.scrollHeight;
+    sync.edited(tasks.value);
+  });
 } else {
   const host = el("#rich");
   host.hidden = false;
