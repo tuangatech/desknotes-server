@@ -5,6 +5,7 @@ import { defineConfig } from "vitest/config";
 
 export default defineConfig(async () => {
   const migrations = await readD1Migrations("./migrations");
+  const pingMigrations = await readD1Migrations("./ping/migrations");
   // Secrets of the tests' own, new on every run: they never depend on .dev.vars. Wrangler looks
   // for the required secrets in the environment when there is no such file, as in CI.
   const secrets = {
@@ -17,7 +18,7 @@ export default defineConfig(async () => {
     plugins: [
       cloudflareTest({
         wrangler: { configPath: "./wrangler.jsonc" },
-        miniflare: { bindings: { TEST_MIGRATIONS: migrations, ...secrets } },
+        miniflare: { bindings: { TEST_MIGRATIONS: migrations, TEST_PING_MIGRATIONS: pingMigrations, ...secrets } },
       }),
     ],
     // The Worker logs a line for every request; show them for failed tests only.

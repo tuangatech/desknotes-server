@@ -55,6 +55,7 @@ const LINKS: Record<Nav, [string, string][]> = {
     ["Accounts", "/admin/accounts"],
     ["Settings", "/admin/settings"],
     ["Log", "/admin/log"],
+    ["2ndDesktop", "/admin/usage"],
     ["My notes", "/notes"],
   ],
   brand: [],

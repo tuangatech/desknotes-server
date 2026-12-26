@@ -186,6 +186,8 @@ const CASES: Record<string, (alice: User, bob: User) => Promise<void>> = {
   "GET /admin/settings": noAdmin("GET", () => "/admin/settings"),
   "POST /admin/settings": noAdmin("POST", () => "/admin/settings"),
   "GET /admin/log": noAdmin("GET", () => "/admin/log"),
+  "GET /admin/usage": noAdmin("GET", () => "/admin/usage"),
+  "GET /admin/usage.csv": noAdmin("GET", () => "/admin/usage.csv"),
 
   async "POST /logout"(alice, bob) {
     expect((await bob.web("POST", "/logout")).status).toBe(303);

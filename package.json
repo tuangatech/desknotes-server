@@ -17,7 +17,9 @@
     "contract": "node scripts/contract.mjs",
     "export-backup": "node scripts/export-backup.mjs",
     "check-export": "node --disable-warning=ExperimentalWarning scripts/check-export.mjs",
-    "check-history": "node scripts/check-history.mjs"
+    "check-history": "node scripts/check-history.mjs",
+    "ping:dev": "wrangler dev -c ping/wrangler.jsonc --port 8098 --persist-to .wrangler/state",
+    "ping:migrate:local": "wrangler d1 migrations apply usage-ping --local -c ping/wrangler.jsonc --persist-to .wrangler/state"
   },
   "devDependencies": {
     "@cloudflare/vitest-plugin": "^1.11.3",

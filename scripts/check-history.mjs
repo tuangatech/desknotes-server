@@ -10,7 +10,10 @@ const HEX_ID = /\b[0-9a-f]{32}\b/g;
 const UUID = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/g;
 
 // The real account and database ids: every one in the git-ignored file.
-const local = existsSync("wrangler.local.jsonc") ? readFileSync("wrangler.local.jsonc", "utf8") : "";
+const local = ["wrangler.local.jsonc", "ping/wrangler.local.jsonc"]
+  .filter((file) => existsSync(file))
+  .map((file) => readFileSync(file, "utf8"))
+  .join("\n");
 const ids = [...new Set([...local.matchAll(HEX_ID), ...local.matchAll(UUID)].map((match) => match[0]))];
 if (ids.length === 0) console.error("No ids found in wrangler.local.jsonc: the check for them is skipped.");
 
@@ -21,7 +24,7 @@ const patterns = {
   "NOTE_KEY_n or SESSION_SECRET set to a 43-character value": /(NOTE_KEY_\d+|SESSION_SECRET)\s*[=:]\s*["']?[A-Za-z0-9_-]{43}/,
   "a private key block": /BEGIN [A-Z ]*PRIVATE KEY/,
   "a Cloudflare API token set to a value": /CLOUDFLARE_API_TOKEN\s*[=:]\s*["']?\S{20,}/i,
-  "a file called .dev.vars or wrangler.local.jsonc": /^(\+\+\+|---) [ab]\/(\.dev\.vars|wrangler\.local\.jsonc)$/,
+  "a file called .dev.vars or wrangler.local.jsonc": /^(\+\+\+|---) [ab]\/(ping\/)?(\.dev\.vars|wrangler\.local\.jsonc)$/,
 };
 
 const found = Object.fromEntries(Object.keys(patterns).map((name) => [name, 0]));

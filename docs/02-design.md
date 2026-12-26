@@ -111,6 +111,7 @@ desknotes-server/
 ├── client/           the browser code of the pages, bundled into public/app/
 ├── public/           styles, list.js, focus.js, invite.js, icons, manifest, _headers
 ├── scripts/          build, invite, seed, contract
+├── ping/             a separate Worker and database, not part of DeskNotes (ping/README.md)
 ├── tests/
 └── docs/
 ```
@@ -237,6 +238,7 @@ How [spec 10](01-server-specs.md#10-admin-pages) is built.
 | Database size | From the result of a query (`meta.size_after`) |
 | Last daily job | The `daily_job_at` row of `settings`, which the job of step S5 writes. Until then the line warns |
 | Estimate of requests | `notes/estimate.ts`, used by the server and by the page's script |
+| 2ndDesktop usage | A second D1 binding, `PING_DB`, to the database of the ping Worker (`ping/`). `db/ping.ts` only reads it. If it cannot be read, that page says so and the rest work. The chart is SVG drawn by the server, as the policy refuses inline styles |
 
 ## 5. Data model
 

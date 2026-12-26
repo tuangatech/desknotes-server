@@ -11,5 +11,5 @@
     "skipLibCheck": true,
     "types": ["./worker-configuration.d.ts", "@cloudflare/vitest-plugin/types"]
   },
-  "include": ["src", "tests", "vitest.config.ts", "client/globals.d.ts"]
+  "include": ["src", "ping/src", "tests", "vitest.config.ts", "client/globals.d.ts"]
 }

@@ -9,6 +9,7 @@ import { accountRoutes } from "./accounts";
 import { dashboardPage } from "./dashboard";
 import { adminOnly } from "./guard";
 import { settingsRoutes } from "./settings";
+import { usageCsv, usagePage } from "./usage";
 import { adminPage, table } from "./view";
 
 export const adminPages = new Hono<AppEnv>();
@@ -18,6 +19,8 @@ adminPages.use("*", adminOnly);
 adminPages.get("/", dashboardPage);
 adminPages.route("/accounts", accountRoutes);
 adminPages.route("/settings", settingsRoutes);
+adminPages.get("/usage", usagePage);
+adminPages.get("/usage.csv", usageCsv);
 
 adminPages.get("/log", async (c) => {
   const lines = await adminLog(c.env.DB);

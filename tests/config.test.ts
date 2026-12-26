@@ -37,7 +37,7 @@ describe("wrangler.jsonc", () => {
 
   it("holds no real database id: those stay in wrangler.local.jsonc", () => {
     for (const env of [config, staging]) {
-      for (const db of env.d1_databases!) expect(db.database_id).toMatch(/^local(-staging)?$/);
+      for (const db of env.d1_databases!) expect(db.database_id).toMatch(/^local(-ping)?(-staging)?$/);
     }
     expect(raw).not.toMatch(/\b[0-9a-f]{32}\b|"account_id"/);
   });

@@ -519,6 +519,7 @@ Under `/admin`, for signed-in accounts whose email is in `ADMIN_EMAILS`. Everyon
 | `/admin/accounts`, `/admin/accounts/{id}` | Find and manage accounts |
 | `/admin/settings` | What can be changed without a release |
 | `/admin/log` | What admins did, and when |
+| `/admin/usage` | How much 2ndDesktop, the owner's other app, is used (10.4) |
 
 ### 10.1 Dashboard
 
@@ -570,6 +571,18 @@ The free plan limits can be changed here at any time and apply to every account.
 Lowering a limit never cuts a note's text or deletes a note that is not deleted: a long note can be shortened but not grown, and no note can be added over the count. Fewer backups or days take effect at the next save or daily job, and remove old copies for good.
 
 **Not settings:** the session secret, the note key and `ADMIN_EMAILS` are set with `wrangler`, never on a page. Tokens per account and requests a minute are fixed. Where defaults and changed values are kept: [design, section 4.5](02-design.md#45-settings-and-limits).
+
+### 10.4 2ndDesktop usage
+
+Not part of DeskNotes: the daily counts of a [separate service](../ping/README.md), read here because this is where the owner already looks. The page only reads.
+
+- **Filters:** period (7, 30 or 90 days, 12 months), scene, system, country.
+- **Figures:** active yesterday (and today so far), daily average of 7 days against the 7 before, installations this month, daily use (the average day as a share of the month's installations).
+- **Chart:** active each day by scene; installations each month over 12 months.
+- **Tables:** scene, country, app version, system and mode, each with its daily average and share.
+- **CSV:** the daily totals under the filters.
+
+Days are UTC. The counts hold no ids, so nothing on the page is about one installation.
 
 ## 11. Security and privacy
 

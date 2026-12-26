@@ -466,6 +466,28 @@ dialog .actions { justify-content: flex-end; margin: 0; }
 .top-aligned { align-items: start; }
 li.health > span:nth-child(2) { flex: 1; min-width: 160px; }
 .scroll { overflow-x: auto; }
+
+/* Usage counts (/admin/usage) */
+.grid.four { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (min-width: 800px) { .grid.four { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+:root { --scene-fishtank: #257de0; --scene-farmhouse: #f47230; --scene-lake: #00b894; --scene-other: #8a94a3; }
+@media (prefers-color-scheme: dark) { :root { --scene-fishtank: #338ced; --scene-farmhouse: #e76624; --scene-lake: #00a888; --scene-other: #8a94a3; } }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0 0 10px; padding: 0; list-style: none; font-size: 0.85rem; }
+.legend i { display: inline-block; width: 10px; height: 10px; margin-right: 6px; border-radius: 3px; }
+i.scene-fishtank { background: var(--scene-fishtank); }
+i.scene-farmhouse { background: var(--scene-farmhouse); }
+i.scene-lake { background: var(--scene-lake); }
+i.scene-other { background: var(--scene-other); }
+rect.scene-fishtank { fill: var(--scene-fishtank); }
+rect.scene-farmhouse { fill: var(--scene-farmhouse); }
+rect.scene-lake { fill: var(--scene-lake); }
+rect.scene-other { fill: var(--scene-other); }
+rect[class^="scene-"]:hover { opacity: 0.75; }
+.plot { display: flex; gap: 8px; }
+.plot svg { flex: 1; min-width: 0; height: 200px; overflow: visible; }
+.scale { display: flex; flex-direction: column; justify-content: space-between; min-width: 2.5em; height: 200px; line-height: 1; text-align: right; }
+.gridline { fill: none; stroke: var(--line); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.axis { display: flex; justify-content: space-between; margin: 6px 0 0 calc(2.5em + 8px); }
 table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
 th, td { padding: 8px 10px 8px 0; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
 th { color: var(--soft); font-size: 0.78rem; }

@@ -47,7 +47,7 @@ const stat = (name: string, value: string | number, note: string) =>
 const regions = new Intl.DisplayNames(["en"], { type: "region" });
 
 /** "US" as "United States". Cloudflare also sends codes that are no country, which stay as they are. */
-const countryName = (code: string): string => (/^[A-Z]{2}$/.test(code) ? (regions.of(code) ?? code) : code);
+export const countryName = (code: string): string => (/^[A-Z]{2}$/.test(code) ? (regions.of(code) ?? code) : code);
 
 export async function dashboardPage(c: Context<AppEnv>) {
   const data = await dashboard(c.env.DB);

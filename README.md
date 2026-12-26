@@ -119,6 +119,11 @@ npm run invite -- --url https://<your address> you@example.com
 | `npm run contract` | Makes the desktop app's calls against a running server |
 | `npm run export-backup` / `npm run check-export` | The weekly copy and its check |
 | `npm run check-history` | Looks for ids and secrets in the git history |
+| `npm run ping:dev` / `npm run ping:migrate:local` | The usage ping Worker on port 8098, and its local database |
+
+## Usage ping
+
+[`ping/`](ping/README.md) is a second, separate Worker with its own database: the daily count of the 2ndDesktop app. It shares the tools and tests here. DeskNotes reads its totals for one admin page, `/admin/usage`, and shares nothing else with it.
 
 ## Repositories
 

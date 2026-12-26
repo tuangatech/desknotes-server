@@ -4,6 +4,7 @@ declare namespace Cloudflare {
     /** The note key of the test run (vitest.config.ts); a deployed Worker may have others. */
     NOTE_KEY_1: string;
     TEST_MIGRATIONS: import("cloudflare:test").D1Migration[];
+    TEST_PING_MIGRATIONS: import("cloudflare:test").D1Migration[];
   }
 }
 
