@@ -26,7 +26,7 @@ Answers, with no body: `204` counted, `400` wrong, `413` too big, `429` over 5 a
 
 What is kept: daily totals by scene, version, system, mode and country, and the ids that pinged today. The daily job (00:05 UTC) removes the ids of earlier days, so none is kept longer than a day and five minutes. No IP address, user agent or body is stored or logged; Cloudflare works out the country.
 
-The admin pages of DeskNotes show the totals at `/admin/usage`: that Worker is bound to this database as `PING_DB` and only reads it.
+The admin pages of DeskNotes show the totals at `/admin/usage`: that Worker is bound to this database as `PING_DB` and only reads it. Until DeskNotes is in production, staging's `PING_DB` is the production ping database, so its page shows the real counts and not those of the staging ping.
 
 ## Run it here
 
@@ -52,7 +52,7 @@ npx wrangler d1 create usage-ping-staging --location=enam
 npx wrangler d1 create usage-ping --location=enam
 ```
 
-Copy `wrangler.jsonc` to `wrangler.local.jsonc` in this folder (git ignores it) and put in `account_id` and the two `database_id` values. The same two ids go into the `PING_DB` bindings of DeskNotes' `wrangler.local.jsonc`, before DeskNotes is next deployed. Then, for staging (leave out `--env staging` for production):
+Copy `wrangler.jsonc` to `wrangler.local.jsonc` in this folder (git ignores it) and put in `account_id` and the two `database_id` values. The `PING_DB` bindings of DeskNotes' `wrangler.local.jsonc` take these ids (for now both the production one), before DeskNotes is next deployed. Then, for staging (leave out `--env staging` for production):
 
 ```powershell
 npx wrangler d1 migrations apply usage-ping-staging --remote -c ping/wrangler.local.jsonc --env staging

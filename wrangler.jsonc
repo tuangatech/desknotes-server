@@ -28,7 +28,8 @@
       "workers_dev": true,
       "d1_databases": [
         { "binding": "DB", "database_name": "desknotes-staging", "database_id": "local-staging" },
-        { "binding": "PING_DB", "database_name": "usage-ping-staging", "database_id": "local-ping-staging" }
+        // Until DeskNotes is in production, staging shows the real counts: its admin page is the only one.
+        { "binding": "PING_DB", "database_name": "usage-ping", "database_id": "local-ping-staging" }
       ],
       "secrets": { "required": ["SESSION_SECRET", "ADMIN_EMAILS"] },
       "ratelimits": [{ "name": "LIMIT", "namespace_id": "1002", "simple": { "limit": 120, "period": 60 } }],

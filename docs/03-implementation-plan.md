@@ -268,7 +268,7 @@ Done when: staging has been restored, the replies to a used-up quota are written
 
 **S6: version 1.0**
 
-- [ ] **You:** read and approve the privacy and terms pages; give the contact address. Link both from the invitation page. The privacy page then says: the deletion figure of S5.3 (4 weeks), no host named, no city, nothing about the law.
+- [x] **You:** read and approve the privacy and terms pages; give the contact address. Link both from the invitation page. The privacy page then says: the deletion figure of S5.3 (4 weeks), no host named, no city, nothing about the law. Approved 2026-12-25; the address is set on `/admin/settings` of each deployment, not kept in the repository.
 - [ ] **You:** buy the domain ([design 11.2](02-design.md#112-cloudflare-account-and-domain)).
 - [ ] Domain attached; production set up as in [design 11.3](02-design.md#113-first-set-up); check that the rate limiting rule stops requests before the Worker.
 - [ ] `Strict-Transport-Security` gets `includeSubDomains`, as the domain is new and used for nothing else ([design 8.3](02-design.md#83-keeping-people-out-of-the-server)). Not `preload`.
