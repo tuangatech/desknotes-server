@@ -10,6 +10,7 @@ import { hashSecret, newAccountKey, newToken } from "../src/auth/token";
 import { noteCipher } from "../src/db/crypto";
 import { forgetSettings } from "../src/db/settings";
 import { SETTINGS, type SettingName } from "../src/settings";
+import { ACCESS_ENV, accessToken } from "./access-helpers";
 
 export { newAccountKey, newToken };
 
@@ -32,8 +33,12 @@ export interface Send {
 }
 
 /** One request to the app, as a client would make it. */
-export function send(method: string, path: string, options: Send = {}): Promise<Response> {
+export async function send(method: string, path: string, options: Send = {}): Promise<Response> {
   const headers = new Headers(options.headers);
+  // As Access would, in front of the admin pages.
+  if (path.startsWith("/admin") && !headers.has("Cf-Access-Jwt-Assertion")) {
+    headers.set("Cf-Access-Jwt-Assertion", await accessToken());
+  }
   if (options.token) headers.set("Authorization", `Bearer ${options.token}`);
   let body = options.body;
   if (options.json !== undefined) {
@@ -48,7 +53,7 @@ export function send(method: string, path: string, options: Send = {}): Promise<
   if (body !== undefined) init.body = body;
   if (options.cf) init.cf = options.cf as RequestInitCfProperties;
   const request = new Request(`${ORIGIN}${path}`, init);
-  return Promise.resolve(app.fetch(request, { ...env, LIMIT: openLimit, ...options.env }));
+  return app.fetch(request, { ...env, ...ACCESS_ENV, LIMIT: openLimit, ...options.env });
 }
 
 /** The name=value of a reply's Set-Cookie, as a browser would send it back. "" when it sets none. */

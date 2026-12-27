@@ -6,26 +6,25 @@ Priority: **P0** before anyone but the owner uses the server, **P1** before vers
 
 ## Order of the fixes, one branch for 2 or 3 items
 
-Each branch starts from `main`, so the pull requests do not depend on one another's commits, except where it says so. A branch leaves this file alone; delete the numbered items it fixed, and the branch's row, in the pull request that merges it (or after). Merge 1 to 3 in this order.
+Each branch starts from `main`, so the pull requests do not depend on one another's commits, except where it says so. A branch leaves this file alone; delete the numbered items it fixed, and the branch's row, in the pull request that merges it (or after). Branch 1 (dev note key, ping limits, IPv6 /64) is merged; merge 2 and 3 in this order.
 
 | # | Branch | Items | Notes |
 |---|---|---|---|
-| 1 | `fix/dev-note-key-and-ping-limits` | the two P0 fixes in "Done" below (dev note key; ping ceiling and IPv6 /64) | Pushed. Apply ping migration `0003` before deploying the ping Worker. |
 | 2 | `fix/write-limit-and-fixed-notes` | item 5 (the daily write limit); item 4 was dropped, see it | Pushed. `src/db/notes.ts`, `src/db/save.ts`, `src/db/writes.ts`, design 6. No migration. |
-| 3 | `fix/session-revocation-and-ci` | items 3 (same-second sign-in) and 7 (`npm run contract` in CI) | Migration `0006` and a new cookie format: everyone signs in once more. The CI step needs branch 1 merged first (`wrangler.dev.jsonc`). |
-| 4 | `feat/admin-visibility` | items 6 (rows under an older key) and 9 (ping ceiling shown) | Both are admin pages. Needs branch 1 for the ceiling. |
+| 3 | `fix/session-revocation-and-ci` | items 3 (same-second sign-in) and 7 (`npm run contract` in CI) | Migration `0006` and a new cookie format: everyone signs in once more.  |
+| 4 | `feat/admin-visibility` | items 6 (rows under an older key) and 9 (ping ceiling shown) | Both are admin pages. The ceiling it shows is built. |
 | 5 | `docs/status-refresh` | Stale docs, below | After the code branches, so the status lines match what merged. |
-| 6 | `release/access-and-domain` | items 1 (Access check in the Worker) and 10 (HSTS `includeSubDomains`), and `workers_dev` off | Blocked on the owner: the Access application and the domain. |
+| 6 | `release/access-and-domain` | items 1 (Access on production) and 10 (HSTS `includeSubDomains`), and `workers_dev` off | Blocked on the owner: the domain. |
 | later | with the app repository | item 8 (shared reminder-syntax cases) | Needs the desktop repository. |
 
-## Done on branch `fix/dev-note-key-and-ping-limits` (merge it, then delete this section)
+## Done
 
-- **P0, local dev could not save a note.** `wrangler dev` reads from `.dev.vars` only the names in `secrets.required`, and `NOTE_KEY_1` had been taken out of it. `npm run dev` now uses `wrangler.dev.jsonc` (the same, with `NOTE_KEY_1` listed). `tests/config.test.ts` fails if the two files differ in anything else. Proved by hand: `npm run contract` passes all checks and the daily job answers `200`.
-- **P0, the public ping endpoint could use up the account's free quota.** The ping has no login, a new id writes rows, and D1's 100 000 rows a day are shared with DeskNotes. Now: a ceiling of 10 000 pings a day (`MAX_PINGS_DAY`, new table `ping_cap`, migration `0003`; past it nothing is written), and IPv6 callers are limited by their /64 (`src/http/address.ts`, also used by DeskNotes' own limiter). **Owner:** apply `ping/migrations/0003_ping_cap.sql` to `usage-ping-staging` and `usage-ping` *before* deploying the ping Worker (`ping/README.md`, Deploy).
+- Local dev note key; ping ceiling, version limit and IPv6 /64 (PR 6). **Owner:** apply `ping/migrations/0003_ping_cap.sql` to `usage-ping-staging` and `usage-ping` *before* deploying the ping Worker (`ping/README.md`, Deploy).
+- Cloudflare Access on `/admin`, with the Worker's own check of the token (PR 7). Works on staging.
 
 ## P0
 
-1. **Owner: Cloudflare Access in front of `/admin`** (plan S6, design 8.6). Needs the Cloudflare dashboard (Zero Trust, an Access application and a policy for your email) and a decision on the domain. Then the code part, which a session can do: the Worker checks the `Cf-Access-Jwt-Assertion` header (signature, audience, expiry) and refuses without it, so a policy left off fails closed; `ADMIN_EMAILS` stays as the second layer. Find out first whether the free plan asks for a payment method.
+1. **Owner: Cloudflare Access on production**, when it is set up: an application for `/admin` and `/admin/*`, and the secrets `ACCESS_TEAM_DOMAIN` and `ACCESS_AUD` (`docs/DEVELOPER.md`).
 2. **Owner: go to Workers Paid at launch (about 5 dollars a month)**, or accept that a busy day returns `503` to everyone. The free limits are shared by DeskNotes and the ping: 100 000 requests and 100 000 rows written a day, 10 ms of CPU a request.
 
 ## P1

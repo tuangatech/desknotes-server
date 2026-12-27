@@ -3,7 +3,7 @@
 
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
-import worker, { MAX_PINGS_DAY, type PingEnv } from "../ping/src/index";
+import worker, { MAX_PINGS_DAY, MAX_VERSIONS_DAY, type PingEnv } from "../ping/src/index";
 import raw from "../ping/wrangler.jsonc?raw";
 
 const good = { v: 1, scene: "farmhouse", app: "0.4.1", os: "win32", mode: "desktop", firstThisMonth: false };
@@ -40,6 +40,7 @@ beforeEach(() =>
     env.PING_DB.prepare("DELETE FROM ping_counts"),
     env.PING_DB.prepare("DELETE FROM ping_seen"),
     env.PING_DB.prepare("DELETE FROM ping_cap"),
+    env.PING_DB.prepare("DELETE FROM ping_versions"),
   ]),
 );
 
@@ -130,6 +131,21 @@ describe("POST /v1/ping", () => {
     }
     expect(JSON.stringify([await rows(), await seen(), await taken()])).toBe(before);
     expect(await taken()).toEqual([{ day: today(), pings: MAX_PINGS_DAY }]);
+  });
+
+  it("names a limited number of versions a day, and counts further ones as other", async () => {
+    await env.PING_DB.batch(
+      Array.from({ length: MAX_VERSIONS_DAY - 1 }, (_, n) =>
+        env.PING_DB.prepare("INSERT INTO ping_versions (day, app) VALUES (date('now'), ?1)").bind(`0.0.${n}`),
+      ),
+    );
+    for (const app of ["1.0.0", "2.0.0", "3.0.0", "1.0.0"]) expect((await send(from({ app }))).status).toBe(204);
+    const counted = (await rows()).map((row) => [row["app"], row["pings"]]).sort();
+    expect(counted).toEqual([["1.0.0", 2], ["other", 2]]);
+
+    await env.PING_DB.prepare("UPDATE ping_versions SET day = date('now', '-1 day')").run();
+    await worker.scheduled({} as ScheduledController, open);
+    expect((await env.PING_DB.prepare("SELECT * FROM ping_versions").all()).results).toEqual([]);
   });
 
   it("starts each day's count again, and the daily job removes the earlier days", async () => {

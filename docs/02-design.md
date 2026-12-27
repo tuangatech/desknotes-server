@@ -183,6 +183,7 @@ In step S0 all three were filled in for a home connection. It is where the netwo
 | Worker and database names, routes | `wrangler.jsonc` | A deploy |
 | Account and database ids | `wrangler.local.jsonc`, not in git | By hand |
 | `SESSION_SECRET`, `NOTE_KEY_1`, `ADMIN_EMAILS` | Worker secrets; `.dev.vars` locally | `wrangler secret put` |
+| `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD` (8.6) | Worker secrets; not used locally | `wrangler secret put` |
 | Names of the secrets the code uses | `wrangler.jsonc` (`secrets.required`, in each environment), and `wrangler.dev.jsonc` for `npm run dev` | A deploy |
 
 `secrets.required` gives the secrets their types without `.dev.vars`, which CI does not have. Only the names listed there are read from `.dev.vars`, so a new secret is added to it with the code that first uses it. The deploy configuration lists `SESSION_SECRET` and `ADMIN_EMAILS`, not the note keys: after a key rotation the old one is deleted, and a deploy that required it would fail (8.5). `npm run dev` therefore uses `wrangler.dev.jsonc`, the same configuration with `NOTE_KEY_1` listed too, so that `.dev.vars` supplies it; `tests/config.test.ts` fails if the two files differ in anything else. `ADMIN_EMAILS` holds addresses separated by commas or spaces.
@@ -230,7 +231,7 @@ How [spec 10](01-server-specs.md#10-admin-pages) is built.
 
 | Topic | How |
 |---|---|
-| Who gets in | A signed-in, active account whose address is in `ADMIN_EMAILS`, signed in within 12 hours. Anyone else gets the reply of a path that does not exist. From version 1.0, Cloudflare Access sits in front of `/admin` as well (8.6) |
+| Who gets in | A signed-in, active account whose address is in `ADMIN_EMAILS`, signed in within 12 hours. Anyone else gets the reply of a path that does not exist. Cloudflare Access sits in front of `/admin` as well, and the Worker checks its token (8.6) |
 | Forms | Plain forms with the `Origin` check; each action sits in a `<details>` that must be opened first. An admin cannot suspend or delete their own account |
 | Queries | `db/admin.ts`, the only SQL across accounts. It selects no text or title |
 | Log | One line for each action and each changed setting, written in the same batch as the change |
@@ -421,7 +422,7 @@ It is `TEXT` and not `BLOB` because D1 gives a `BLOB` back as a JavaScript array
 - **Notes are not end-to-end encrypted.** They are encrypted in the database, but whoever controls the Cloudflare account can still read them with code that uses the key. The privacy page says so.
 - **An admin can take over an account** by issuing **New link** and opening it. It is not silent: the user is signed out everywhere on the web and their key stops working, and the admin log records it (from step S4). The account page also shows when the key was last replaced by a link.
 - Admin pages ask for a sign-in less than 12 hours old, so a long-lived session on an old device is not an admin session.
-- **A second factor for the owner.** An admin's account key is one factor, and **New link** can take over any account. From version 1.0, `/admin` is also behind **Cloudflare Access** (free up to 50 users): one more login, with a second factor, before the Worker sees the request. The `ADMIN_EMAILS` check stays, and the Worker refuses an admin request that lacks Access's signed header, so a policy removed by mistake does not open the pages. Access does not help against someone who controls the Cloudflare account (8.1); it covers a stolen key.
+- **A second factor for the owner.** An admin's account key is one factor, and **New link** can take over any account. `/admin` is also behind **Cloudflare Access** (free up to 50 users): one more login, with a second factor, before the Worker sees the request. The `ADMIN_EMAILS` check stays, and the Worker refuses an admin request that lacks Access's signed header, so a policy removed by mistake does not open the pages: it verifies `Cf-Access-Jwt-Assertion` (RS256 with the team's published keys, issuer, audience, expiry). Where `ACCESS_TEAM_DOMAIN` or `ACCESS_AUD` is not set, only a local address gets in. Access does not help against someone who controls the Cloudflare account (8.1); it covers a stolen key.
 
 ### 8.7 If something goes wrong
 
