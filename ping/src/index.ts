@@ -4,7 +4,10 @@
 // so that a second ping of the day is not counted.
 
 import { addressGroup } from "../../src/http/address";
-import { readPing, type Ping } from "./ping";
+import { MAX_PINGS_DAY, MAX_VERSIONS_DAY, CAP_KEPT_DAYS, readPing, type Ping } from "./ping";
+
+// Where the tests and the admin pages of DeskNotes find them: ./ping.ts, which has no Worker code.
+export { MAX_PINGS_DAY, MAX_VERSIONS_DAY };
 
 export interface PingEnv {
   DB: D1Database;
@@ -12,17 +15,6 @@ export interface PingEnv {
 }
 
 const MAX_BYTES = 256;
-
-/**
- * Pings taken in one UTC day. A ping writes at most 4 rows (5 for a version new that day) and the daily job
- * deletes its id, so this is about 50 000 of the 100 000 rows written a day that the free plan gives the
- * whole account, DeskNotes included. Real use is one ping a day for each installation. Past it a ping is
- * answered as before and writes nothing.
- */
-export const MAX_PINGS_DAY = 10_000;
-
-/** App versions counted by name in one UTC day; the pings of any further one are counted as "other". */
-export const MAX_VERSIONS_DAY = 50;
 
 const reply = (status: number, headers: Record<string, string> = {}): Response =>
   new Response(null, { status, headers: { "Cache-Control": "no-store", ...headers } });
@@ -112,11 +104,11 @@ async function handleHealth(request: Request, env: PingEnv): Promise<Response> {
 }
 
 export default {
-  /** The daily job: the ids, versions and ceilings of earlier days are no longer needed. */
+  /** The daily job: the ids and versions of earlier days are no longer needed; the ceiling counts are kept a while. */
   async scheduled(_controller: ScheduledController, env: PingEnv): Promise<void> {
     await env.DB.batch([
       env.DB.prepare("DELETE FROM ping_seen WHERE day < date('now')"),
-      env.DB.prepare("DELETE FROM ping_cap WHERE day < date('now')"),
+      env.DB.prepare("DELETE FROM ping_cap WHERE day < date('now', ?1)").bind(`-${CAP_KEPT_DAYS} days`),
       env.DB.prepare("DELETE FROM ping_versions WHERE day < date('now')"),
     ]);
   },

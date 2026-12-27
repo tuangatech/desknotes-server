@@ -2,9 +2,11 @@
 
 import type { Context } from "hono";
 import { html } from "hono/html";
+import { noteCipher } from "../db/crypto";
 import { dashboard, type Dashboard } from "../db/admin";
 import { fromSql } from "../db/time";
 import type { AppEnv } from "../http/env";
+import { countOlder, REENCRYPT_ROWS } from "../jobs/reencrypt";
 import { MB } from "../settings";
 import { systemName } from "../web/account";
 import { size, time, type Html } from "../web/page";
@@ -20,7 +22,10 @@ interface Check {
 }
 
 /** The health lines of the page. */
-export function checks({ databaseBytes, lastDailyJob }: Pick<Dashboard, "databaseBytes" | "lastDailyJob">, now: Date): Check[] {
+export function checks(
+  { databaseBytes, lastDailyJob, olderRows = null }: Pick<Dashboard, "databaseBytes" | "lastDailyJob"> & { olderRows?: number | null },
+  now: Date,
+): Check[] {
   const age = lastDailyJob === null ? null : now.getTime() - fromSql(lastDailyJob).getTime();
   return [
     {
@@ -36,6 +41,18 @@ export function checks({ databaseBytes, lastDailyJob }: Pick<Dashboard, "databas
       state: age === null ? "warning" : age > 7 * DAY_MS ? "problem" : age > 2 * DAY_MS ? "warning" : "fine",
       action: "Check the Cron Trigger.",
     },
+    // Null while only key 1 exists: nothing can be under an older one.
+    ...(olderRows === null
+      ? []
+      : [
+          {
+            name: "Rows under an older note key",
+            value: olderRows === 0 ? "none: the older keys can be removed" : String(olderRows),
+            state: olderRows === 0 ? "fine" : "warning",
+            // A lower bound: a run also stops at 40 000 characters, so big notes take longer.
+            action: `At ${REENCRYPT_ROWS} rows a day this takes at least ${Math.ceil(olderRows / REENCRYPT_ROWS)} days. Keep the older keys until it reads 0.`,
+          } satisfies Check,
+        ]),
   ];
 }
 
@@ -51,6 +68,8 @@ export const countryName = (code: string): string => (/^[A-Z]{2}$/.test(code) ? 
 
 export async function dashboardPage(c: Context<AppEnv>) {
   const data = await dashboard(c.env.DB);
+  const newest = noteCipher(c.env).newestKey();
+  const olderRows = newest > 1 ? await countOlder(c.env.DB, newest) : null;
   const { totals, states, systems, places, largest } = data;
   const accounts = states.reduce((sum, { n }) => sum + n, 0);
   const computers = systems.reduce((sum, { n }) => sum + n, 0);
@@ -66,7 +85,7 @@ export async function dashboardPage(c: Context<AppEnv>) {
     "/admin",
     html`<h1 class="sr">Dashboard</h1>
 <section class="card"><h2>Health</h2>
-<ul class="rows">${checks(data, new Date()).map(
+<ul class="rows">${checks({ ...data, olderRows }, new Date()).map(
       (check) => html`<li class="health">${badge(check.state, LOOK[check.state])}
 <span><strong>${check.name}</strong>${check.state === "fine" ? "" : html`<br><span class="soft small">${check.action}</span>`}</span>
 <span class="soft">${check.value}</span></li>`,

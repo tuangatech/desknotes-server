@@ -3,6 +3,7 @@
 
 import type { Context } from "hono";
 import { html } from "hono/html";
+import { MAX_PINGS_DAY } from "../../ping/src/ping";
 import { pingData, pingRows, type PingBar, type PingData, type PingFilter, type PingGroup, type PingWindows } from "../db/ping";
 import type { AppEnv } from "../http/env";
 import { logError } from "../http/errors";
@@ -155,6 +156,12 @@ function csvLink(query: UsageQuery): string {
   return `${PATH}.csv?${params}`;
 }
 
+/** The days counting stopped: what the figures that include them are missing. Nothing when there were none. */
+export function ceilingNotice(days: string[]): Html | "" {
+  if (days.length === 0) return "";
+  return html`<p class="notice">Counting stopped at ${MAX_PINGS_DAY.toLocaleString("en")} pings on ${days.join(", ")} (UTC). The figures that include ${days.length === 1 ? "that day" : "those days"} are incomplete. If it was not real use, someone is sending pings.</p>`;
+}
+
 function body(data: PingData, query: UsageQuery, now: Date): Html {
   const { windows, table: listed, chart: drawn } = ranges(query.period, now);
   const { week, change, dailyUse } = figures(data, windows, query.scene !== null);
@@ -166,6 +173,7 @@ function body(data: PingData, query: UsageQuery, now: Date): Html {
 
   return html`<h1 class="sr">2ndDesktop usage</h1>
 ${filters(query, data.countries)}
+${ceilingNotice(data.ceiling)}
 <div class="grid four">
 ${stat("Active yesterday", data.totals.yesterday, `today so far: ${data.totals.today}`)}
 ${stat("Daily average, 7 days", week === null ? "—" : rounded(week), change === null ? "no earlier week to compare" : `${change > 0 ? "+" : ""}${change}% on the 7 days before`)}

@@ -213,4 +213,34 @@ describe("the health lines", () => {
     expect(states(480 * 1024 * 1024, "2026-12-11 04:00:00")).toEqual(["problem", "warning"]);
     expect(states(1, "2026-12-01 04:00:00")).toEqual(["fine", "problem"]);
   });
+
+  const older = (olderRows: number | null) => checks({ databaseBytes: 1, lastDailyJob: "2026-12-14 04:00:00", olderRows }, now).slice(2);
+
+  it("have no line about keys while only key 1 exists", () => {
+    expect(older(null)).toEqual([]);
+    expect(checks({ databaseBytes: 1, lastDailyJob: "2026-12-14 04:00:00" }, now)).toHaveLength(2);
+  });
+
+  it("warn while rows are under an older key, and say how long it takes at least", () => {
+    const [line] = older(41);
+    expect(line).toMatchObject({ name: "Rows under an older note key", state: "warning", value: "41" });
+    expect(line!.action).toContain("at least 3 days");
+    expect(older(0)[0]).toMatchObject({ state: "fine" });
+  });
+});
+
+describe("the dashboard and the key move", () => {
+  const KEY_2 = crypto.getRandomValues(new Uint8Array(32)).toBase64({ alphabet: "base64url", omitPadding: true });
+
+  it("shows the rows still under an older key only when a newer key is set", async () => {
+    const boss = await admin();
+    const user = await newAccount();
+    await user.save("a", "Plum jam");
+    const before = await (await boss.web("GET", "/admin")).text();
+    expect(before).not.toContain("Rows under an older note key");
+
+    const after = await (await boss.web("GET", "/admin", { env: { NOTE_KEY_2: KEY_2 } as Partial<Env> })).text();
+    expect(after).toContain("Rows under an older note key");
+    expect(after).not.toContain("Plum jam");
+  });
 });

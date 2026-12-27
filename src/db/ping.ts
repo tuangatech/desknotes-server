@@ -1,5 +1,7 @@
 // The counts of the usage ping, in the database of the ping Worker (ping/). This Worker only reads them.
 
+import { MAX_PINGS_DAY } from "../../ping/src/ping";
+
 /** Which pings to count. A null field takes them all. Days are "YYYY-MM-DD" in UTC. */
 export interface PingFilter {
   scene: string | null;
@@ -44,6 +46,8 @@ export interface PingGroup {
 export interface PingData {
   /** The first day with any count, or null while there is none. */
   firstDay: string | null;
+  /** Days from the table's first to today on which the service stopped counting at its daily ceiling. */
+  ceiling: string[];
   countries: string[];
   totals: PingTotals;
   bars: PingBar[];
@@ -75,8 +79,12 @@ export async function pingData(
       .bind(table.from, table.to, ...values(filter));
   const since = days.monthFrom < days.previousFrom ? days.monthFrom : days.previousFrom;
 
-  const [first, countries, totals, bars, scenes, places, versions, systems] = await db.batch([
+  const [first, ceiling, countries, totals, bars, scenes, places, versions, systems] = await db.batch([
     db.prepare("SELECT min(day) AS day FROM ping_counts"),
+    // Not filtered: the ceiling is of all pings, whatever the page shows.
+    db
+      .prepare("SELECT day FROM ping_cap WHERE day BETWEEN ?1 AND ?2 AND pings >= ?3 ORDER BY day")
+      .bind(table.from, days.today, MAX_PINGS_DAY),
     db.prepare("SELECT DISTINCT country FROM ping_counts ORDER BY country"),
     db
       .prepare(
@@ -104,6 +112,7 @@ export async function pingData(
   const rows = <T>(result: D1Result | undefined) => (result?.results ?? []) as T[];
   return {
     firstDay: rows<{ day: string | null }>(first)[0]?.day ?? null,
+    ceiling: rows<{ day: string }>(ceiling).map((row) => row.day),
     countries: rows<{ country: string }>(countries).map((row) => row.country),
     totals: rows<PingTotals>(totals)[0]!,
     bars: rows<PingBar>(bars),

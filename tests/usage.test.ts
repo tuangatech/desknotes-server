@@ -2,8 +2,9 @@
 
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
-import { figures, niceMax, ranges, usageQuery } from "../src/admin/usage";
+import { ceilingNotice, figures, niceMax, ranges, usageQuery } from "../src/admin/usage";
 import { pingData } from "../src/db/ping";
+import { MAX_PINGS_DAY } from "../ping/src/ping";
 import { browse, newAccount, signInAs } from "./helpers";
 
 const NOW = new Date("2026-03-10T12:00:00Z");
@@ -35,7 +36,7 @@ async function adminCookie(): Promise<string> {
   return signInAs(id);
 }
 
-beforeEach(() => env.PING_DB.prepare("DELETE FROM ping_counts").run());
+beforeEach(() => env.PING_DB.batch([env.PING_DB.prepare("DELETE FROM ping_counts"), env.PING_DB.prepare("DELETE FROM ping_cap")]));
 
 describe("the filters", () => {
   it("keeps the offered values and leaves out the rest", () => {
@@ -135,5 +136,39 @@ describe("/admin/usage", () => {
     const reply = await browse(await adminCookie(), "GET", "/admin/usage", { env: { PING_DB: broken } });
     expect(reply.status).toBe(200);
     expect(await reply.text()).toContain("The usage counts cannot be read.");
+  });
+});
+
+describe("the daily ceiling", () => {
+  const cap = (day: string, pings: number) =>
+    env.PING_DB.prepare("INSERT INTO ping_cap (day, pings) VALUES (?1, ?2)").bind(day, pings).run();
+
+  it("lists the days of the window that reached it, and no others", async () => {
+    await cap("2026-03-01", MAX_PINGS_DAY);
+    await cap("2026-03-02", MAX_PINGS_DAY - 1);
+    await cap("2026-03-10", MAX_PINGS_DAY);
+    await cap("2026-01-01", MAX_PINGS_DAY);
+    expect((await read()).data.ceiling).toEqual(["2026-03-01", "2026-03-10"]);
+  });
+
+  it("is not changed by the filters", async () => {
+    await cap("2026-03-05", MAX_PINGS_DAY);
+    expect((await read({ scene: "lake", os: "darwin", country: "FR" })).data.ceiling).toEqual(["2026-03-05"]);
+  });
+
+  it("is said above the figures, and not at all when nothing was reached", async () => {
+    expect(ceilingNotice([])).toBe("");
+    const notice = String(ceilingNotice(["2026-03-05", "2026-03-06"]));
+    expect(notice).toContain("2026-03-05, 2026-03-06");
+    expect(notice).toContain("those days");
+    expect(String(ceilingNotice(["2026-03-05"]))).toContain("that day");
+  });
+
+  it("shows on the page for the day it happened", async () => {
+    const cookie = await adminCookie();
+    const today = new Date().toISOString().slice(0, 10);
+    expect(await (await browse(cookie, "GET", "/admin/usage")).text()).not.toContain("Counting stopped");
+    await cap(today, MAX_PINGS_DAY);
+    expect(await (await browse(cookie, "GET", "/admin/usage")).text()).toContain(`Counting stopped at 10,000 pings on ${today}`);
   });
 });

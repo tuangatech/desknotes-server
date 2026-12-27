@@ -35,7 +35,7 @@ Addresses are `https://<worker>.<subdomain>.workers.dev`. There is no domain yet
 
 ## Run locally
 
-First make `.dev.vars` ([README](../README.md#running-it-locally)). Then:
+First make `.dev.vars` ([README](../README.md#running-it-locally)). The commands are the same on a Mac or Linux; the README notes the two differences (`curl`, and a proxy that inspects TLS). Then:
 
 ```powershell
 npm ci
@@ -91,7 +91,9 @@ Before anything is made public:
 npm run check-history
 ```
 
-CI (`.github/workflows/check.yml`) runs on pull requests and on `main`: typecheck, build, test, audit.
+`bash scripts/ci-contract.sh` does the same in one go, as CI does: it starts a local server with throw-away secrets, runs the contract and stops it. It refuses to run if a `.dev.vars` exists.
+
+CI (`.github/workflows/check.yml`) runs on pull requests and on `main`: typecheck, build, test, the contract script, audit.
 
 ## Deploy
 
