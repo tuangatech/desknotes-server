@@ -28,4 +28,6 @@ jobs:
       - run: npm run typecheck
       - run: npm run build
       - run: npm test
+      # The desktop app's calls against a real local server: the tests give the Worker its keys themselves.
+      - run: bash scripts/ci-contract.sh
       - run: npm audit --audit-level=high

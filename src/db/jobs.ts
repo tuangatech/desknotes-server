@@ -73,8 +73,8 @@ export const STEPS: readonly { name: string; sql: string; values: 1 | 2 | 3 }[] 
   },
   {
     name: "sign-out records",
-    sql: `DELETE FROM revoked_sessions WHERE (account_id, signed_in_at) IN
-            (SELECT account_id, signed_in_at FROM revoked_sessions WHERE expires_at < CAST(strftime('%s', 'now') AS INTEGER) LIMIT ?1)`,
+    sql: `DELETE FROM revoked_sessions WHERE (account_id, session_id) IN
+            (SELECT account_id, session_id FROM revoked_sessions WHERE expires_at < CAST(strftime('%s', 'now') AS INTEGER) LIMIT ?1)`,
     values: 1,
   },
 ];

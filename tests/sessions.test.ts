@@ -4,7 +4,7 @@
 import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import staticHeaders from "../public/_headers?raw";
-import { cookieValue, nowSeconds, openSession, sealSession, SESSION_SECONDS } from "../src/auth/session";
+import { cookieValue, newSessionId, nowSeconds, openSession, sealSession, SESSION_SECONDS } from "../src/auth/session";
 import { SECURITY_HEADERS } from "../src/http/headers";
 import { browse, cookieOf, newAccount, ORIGIN, send, signInAs } from "./helpers";
 
@@ -12,8 +12,9 @@ afterEach(() => vi.restoreAllMocks());
 
 const DAY = 24 * 60 * 60;
 
-const session = (account: string, more: Partial<{ version: number; signedInAt: number; expiresAt: number }> = {}) => ({
+const session = (account: string, more: Partial<{ id: string; version: number; signedInAt: number; expiresAt: number }> = {}) => ({
   account,
+  id: newSessionId(),
   version: 1,
   signedInAt: nowSeconds(),
   expiresAt: nowSeconds() + SESSION_SECONDS,
@@ -30,9 +31,9 @@ const sessionIn = (reply: Response) => openSession(env.SESSION_SECRET, cookieVal
 
 describe("signing out", () => {
   const revoked = (id: string) =>
-    env.DB.prepare("SELECT signed_in_at, expires_at FROM revoked_sessions WHERE account_id = ?1")
+    env.DB.prepare("SELECT session_id, expires_at FROM revoked_sessions WHERE account_id = ?1")
       .bind(id)
-      .all<{ signed_in_at: number; expires_at: number }>();
+      .all<{ session_id: string; expires_at: number }>();
 
   it("ends the sign-in on the server: a copy of the cookie stops working", async () => {
     const user = await newAccount();
@@ -49,14 +50,38 @@ describe("signing out", () => {
   it("also ends a renewed cookie of the same sign-in, and a later sign-in works", async () => {
     const user = await newAccount();
     const signedInAt = nowSeconds() - 3 * DAY;
-    const old = await signInAs(user.id, signedInAt);
-    const renewed = await signInAs(user.id, signedInAt);
+    const sessionId = newSessionId();
+    const old = await signInAs(user.id, signedInAt, sessionId);
+    const renewed = await signInAs(user.id, signedInAt, sessionId);
     expect(await lists(old)).toBe(200);
     await browse(old, "POST", "/logout");
     expect(await lists(old)).toBe(401);
     expect(await lists(renewed)).toBe(401);
     expect(await lists(await signInAs(user.id))).toBe(200);
     expect(await lists(user.cookie)).toBe(200);
+  });
+
+  it("does not end a sign-in made in the same second: each has an id of its own", async () => {
+    const user = await newAccount();
+    const key = /(dnk_[A-Za-z0-9_-]{43})/.exec(await (await user.web("POST", "/account/key")).text())![1]!;
+    // The clock stands still, so that every sign-in and sign-out below is in one second.
+    vi.spyOn(Date, "now").mockReturnValue(Date.now());
+    const signIn = async () => cookieOf(await send("POST", "/signin", { form: { key }, headers: { Origin: ORIGIN } }));
+
+    const first = await signIn();
+    expect(await lists(first)).toBe(200);
+    expect((await browse(first, "POST", "/logout")).status).toBe(303);
+    const second = await signIn();
+    const third = await signIn();
+    expect(await lists(first)).toBe(401);
+    expect(await lists(second)).toBe(200);
+    expect(await lists(third)).toBe(200);
+    expect((await browse(second, "GET", "/notes")).status).toBe(200);
+    // Ending the second leaves the third.
+    await browse(second, "POST", "/logout");
+    expect(await lists(second)).toBe(401);
+    expect(await lists(third)).toBe(200);
+    expect(new Set([first, second, third].map((value) => value.split(".")[5])).size).toBe(3);
   });
 
   it("leaves other accounts, other browsers and the computers alone", async () => {
@@ -100,6 +125,8 @@ describe("the session cookie", () => {
     for (const bad of [
       good.replace(user.id, other.id),
       good.replace(".1.", ".2."),
+      // The old format, from before a sign-in had an id of its own.
+      good.replace("v2.", "v1."),
       `${good.slice(0, -2)}${good.endsWith("AA") ? "BB" : "AA"}`,
       `${good}x`,
       "__Host-session=junk",
@@ -132,22 +159,24 @@ describe("the session cookie", () => {
     expect((await browse(fresh, "GET", "/account")).headers.get("Set-Cookie")).toBeNull();
   });
 
-  it("is renewed once a day old, keeping the time of sign-in", async () => {
+  it("is renewed once a day old, keeping the time and the id of the sign-in", async () => {
     const user = await newAccount();
     const signedInAt = nowSeconds() - 3 * DAY;
-    const old = await cookie(session(user.id, { signedInAt, expiresAt: signedInAt + SESSION_SECONDS }));
+    const id = newSessionId();
+    const old = await cookie(session(user.id, { id, signedInAt, expiresAt: signedInAt + SESSION_SECONDS }));
     for (const path of ["/api/v1/notes", "/account"]) {
       const renewed = await sessionIn(await browse(old, "GET", path));
-      expect(renewed).toMatchObject({ account: user.id, version: 1, signedInAt });
+      expect(renewed).toMatchObject({ account: user.id, version: 1, signedInAt, id });
       expect(renewed!.expiresAt).toBeGreaterThan(nowSeconds() + SESSION_SECONDS - 60);
     }
   });
 
-  it("keeps the time of sign-in when the key is replaced", async () => {
+  it("keeps the time and the id of sign-in when the key is replaced", async () => {
     const user = await newAccount();
     const signedInAt = nowSeconds() - 3 * DAY;
-    const reply = await browse(await signInAs(user.id, signedInAt), "POST", "/account/key");
-    expect(await sessionIn(reply)).toMatchObject({ version: 2, signedInAt });
+    const id = newSessionId();
+    const reply = await browse(await signInAs(user.id, signedInAt, id), "POST", "/account/key");
+    expect(await sessionIn(reply)).toMatchObject({ version: 2, signedInAt, id });
     expect(reply.headers.getSetCookie()).toHaveLength(1);
   });
 

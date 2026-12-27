@@ -145,13 +145,13 @@ The list and note reads make one `batch` call to D1 after authentication: the da
 | | How it works |
 |---|---|
 | Token and account key | 32 random bytes; only the SHA-256 is stored and looked up. A slow password hash is not needed for a random 256-bit secret |
-| Session cookie | `__Host-session` = account id, `session_version`, time of sign-in, expiry, and an HMAC-SHA-256 with `SESSION_SECRET` (at least 32 characters, or every cookie request is a `503`). `HttpOnly`, `Secure`, `SameSite=Lax`, 30 days, renewed once it is a day old. Renewing, and **New account key**, keep the time of sign-in (8.6) |
+| Session cookie | `__Host-session` = `v2`, account id, `session_version`, time of sign-in, expiry, the sign-in's random id (16 bytes, base64url), and an HMAC-SHA-256 with `SESSION_SECRET` (at least 32 characters, or every cookie request is a `503`). `HttpOnly`, `Secure`, `SameSite=Lax`, 30 days, renewed once it is a day old. Renewing, and **New account key**, keep the time and the id of the sign-in (8.6) |
 | Sign out everywhere | `session_version + 1` |
 | Sign out | The cookie is cleared, and the sign-in it came from is recorded as revoked (below) |
 
 No session table: a cookie is valid if its signature holds, it has not expired, its version matches the account row, which is read on every request anyway, and its sign-in is not on the revoked list.
 
-**Revoked sign-ins** (migration 0004, step S5.7). `POST /logout` adds a row `(account_id, signed_in_at, expires_at)`: the time of sign-in is in the cookie and stays the same when the cookie is renewed, so one row ends the cookie and every renewal of it. The query that reads the account on every request also tests for the row, so there is no extra call. Two sign-ins in the same second would share a row, which only signs out one browser too many. `expires_at` is 30 days after the sign-out, the longest any cookie made before it can live: a copy that a thief renewed just before the user signed out is covered, and one made after is refused at once. The daily job removes rows past it, and the account's removal takes them with it. A cookie that is not ours or has expired records nothing. Without this, a copied cookie would stay valid for up to 30 days after the user pressed **Sign out**.
+**Revoked sign-ins** (migration 0004, step S5.7; keyed by session id since migration 0006). `POST /logout` adds a row `(account_id, session_id, expires_at)`: the id is made when the key or link is used, is in the cookie, and stays the same when the cookie is renewed, so one row ends the cookie and every renewal of it. The query that reads the account on every request also tests for the row, so there is no extra call. Each sign-in has an id of its own, so signing in again in the same second as a sign-out, or twice in one second, is not affected by the row (until 0006 the row was keyed by the time of sign-in, and a script that signed in, out and in again within a second was refused). `expires_at` is 30 days after the sign-out, the longest any cookie made before it can live: a copy that a thief renewed just before the user signed out is covered, and one made after is refused at once. The daily job removes rows past it, and the account's removal takes them with it. A cookie that is not ours or has expired records nothing. Without this, a copied cookie would stay valid for up to 30 days after the user pressed **Sign out**. Migration 0006 changed the cookie from `v1` to `v2` and made the table again, empty: every cookie made before it is refused, and its owner signs in once more.
 
 The HMAC key of `SESSION_SECRET` is imported once per Worker instance and kept, as the note keys are (8.5). It is not personal data.
 
@@ -255,7 +255,7 @@ The schema is in [`migrations/`](../migrations), which is the one source; this s
 | `backups` | The text a save replaced, encrypted, with its version and times; removed with its note |
 | `settings` | Only what differs from the default, and when the daily job last ran |
 | `admin_log` | One line for each admin action; no foreign key on purpose, so the record stays |
-| `revoked_sessions` | Sign-ins ended by **Sign out** (4.2); migration 0004 |
+| `revoked_sessions` | Sign-ins ended by **Sign out** (4.2); migration 0004, by session id from 0006 |
 
 - Every main query is served by a key or an index: token by hash, account by key hash, notes by `(account_id, uid)`, backups by `(account_id, note_uid)`.
 - `content` and `title` hold encrypted text, so SQL can copy them but not read them. That is why `chars` is stored. `size` counts what is stored, about a third more than the text.
@@ -841,7 +841,7 @@ Domain rules are tested as plain functions. Everything with SQL or HTTP runs in 
 | Polling | alone: 300; another client active: 30; its own activity never makes it busy; 10 minutes later: 300 again; header on `304`; no `X-Client`: 30; many made-up client ids stay within 20 rows |
 | Settings | bounds on the server; a change alters the list `ETag` |
 | Jobs | each rule removes what is due and nothing else; a backlog larger than one run is finished by several, and only the last writes `daily_job_at`; a removed account leaves no row; a user held by 3 × `max_notes` can make a note after a run; re-encryption with two keys, and a row changed during it |
-| The app's contract | a script makes the desktop app's calls (paths, headers, `ETag` strings, `DELETE` with no body, the `409`, `413` and `429` replies) against a local server or staging. The daily write limit is checked on a local server only: it needs the database |
+| The app's contract | a script makes the desktop app's calls (paths, headers, `ETag` strings, `DELETE` with no body, the `409`, `413` and `429` replies) against a local server or staging. CI runs it against `npm run dev` with secrets made up for the run (`scripts/ci-contract.sh`), because the Vitest tests give the Worker its keys themselves and cannot see that `npm run dev` lacks them. The daily write limit is checked on a local server only: it needs the database |
 | Scripts | list, Focus and clock rules, and keeping a note in step (`client/sync.ts`), under Vitest |
 | Admin | who gets in; each action and its log line; settings bounds and defaults; no note text on any page |
 | Note pages | `main` first; a Focus card's task and progress; no page or route for backups or deleted notes; the nonce changes each time |

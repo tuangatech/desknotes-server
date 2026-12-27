@@ -278,7 +278,7 @@ accountPages.post("/key", signedIn("active"), async (c) => {
   const version = await replaceKey(c.env.DB, c.get("account"), session.version, await hashSecret(key));
   if (version === null) return message(c, "No new key", "You were signed out meanwhile. Sign in again.", 409);
   // This browser stays signed in, as of the same sign-in.
-  const cookie = await sessionCookie(c.env.SESSION_SECRET, owner.id, version, session.signedInAt);
+  const cookie = await sessionCookie(c.env.SESSION_SECRET, owner.id, version, session);
   return keyPage(c, key, cookie, ["/account", "I saved it, continue"]);
 });
 
