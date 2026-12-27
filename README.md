@@ -31,7 +31,7 @@ Cloudflare Workers with TypeScript, Hono, D1 (SQLite) and Cron Triggers. Tests w
 
 ## Running it locally
 
-Needs Node.js 22.19 or later. No Cloudflare account is needed. The commands are for PowerShell; on a Mac or Linux, type `curl` where they say `curl.exe`.
+Needs Node.js 24 or later. No Cloudflare account is needed. The commands are for PowerShell; on a Mac or Linux, type `curl` where they say `curl.exe`.
 
 Make a file `.dev.vars` in the project folder. Git ignores it.
 

@@ -543,7 +543,7 @@ This computer (Windows 11), checked on 2026-12-14:
 
 | Tool | Here | Note |
 |---|---|---|
-| Node.js | 24.12.0 | Enough: Wrangler supports the maintained versions of Node. Cloudflare recommends the latest LTS |
+| Node.js | 24.12.0 | Enough: the project needs 24 or later. CI uses 26, the Active LTS |
 | npm | 11.7.0 | Comes with Node |
 | Git | 2.55 | |
 | GitHub CLI | 2.102 | Optional |
