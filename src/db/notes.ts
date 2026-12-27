@@ -8,7 +8,7 @@ import type { Kind } from "../notes/kinds";
 import type { NoteCipher } from "./crypto";
 import { focusRow, type FocusRow } from "./focus";
 import { presenceRows, type PresenceRow } from "./presence";
-import { countWriteIfLive, writesToday } from "./writes";
+import { countWriteIfLive, writesLeft, writesToday } from "./writes";
 
 export interface Store {
   db: D1Database;
@@ -123,13 +123,18 @@ export async function setColor(
   if (!found) return "missing";
   if (found.deleted_at !== null) return "deleted";
 
-  const [, updated] = await db.batch([
-    countWriteIfLive(db, account, uid),
+  // The change first, while the count is what it was; the count last, with the same conditions.
+  const [updated] = await db.batch([
     db
-      .prepare("UPDATE notes SET color = ?3 WHERE account_id = ?1 AND uid = ?2 AND deleted_at IS NULL")
-      .bind(account, uid, color),
+      .prepare(
+        `UPDATE notes SET color = ?3 WHERE account_id = ?1 AND uid = ?2 AND deleted_at IS NULL AND ${writesLeft("?1", "?4")}`,
+      )
+      .bind(account, uid, color, maxWrites),
+    countWriteIfLive(db, account, uid, maxWrites),
   ]);
-  return updated!.meta.changes > 0 ? "ok" : "deleted";
+  if (updated!.meta.changes > 0) return "ok";
+  // Nothing changed: the note was deleted meanwhile, or another request used the last write.
+  return (await writesToday(db, account).first<number>("writes"))! >= maxWrites ? "daily-limit" : "deleted";
 }
 
 /** Soft delete. Also "ok" for a note that is deleted already or was never there. */
@@ -141,16 +146,22 @@ export async function deleteNote(
 ): Promise<"ok" | "daily-limit"> {
   const writes = await writesToday(db, account).first<number>("writes");
   if ((writes ?? 0) >= maxWrites) return "daily-limit";
-  await db.batch([
-    // Before the update, while the note still counts as live.
-    countWriteIfLive(db, account, uid),
+  const [, deleted] = await db.batch([
+    // Before the update, while the note still counts as live. changes() is 1 when it counted a write.
+    countWriteIfLive(db, account, uid, maxWrites),
+    // The update may not count the write it has just seen: `changes()` takes it away again.
     db
       .prepare(
         `UPDATE notes SET deleted_at = datetime('now')
-          WHERE account_id = ?1 AND uid = ?2 AND deleted_at IS NULL`,
+          WHERE account_id = ?1 AND uid = ?2 AND deleted_at IS NULL
+            AND (SELECT writes_today FROM accounts WHERE id = ?1) - changes() < ?3`,
       )
-      .bind(account, uid),
+      .bind(account, uid, maxWrites),
   ]);
+  // Nothing changed: the note was deleted already or never there, or another request used the last write.
+  if (deleted!.meta.changes === 0 && ((await writesToday(db, account).first<number>("writes")) ?? 0) >= maxWrites) {
+    return "daily-limit";
+  }
   return "ok";
 }
 

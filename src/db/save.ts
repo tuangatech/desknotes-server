@@ -10,7 +10,7 @@ import { MB, type Settings } from "../settings";
 import type { Kind, Store } from "./notes";
 import { pruneByCount, pruneBySize } from "./pruning";
 import { fromSql } from "./time";
-import { countWrite, writesToday } from "./writes";
+import { countWrite, writesLeft, writesToday } from "./writes";
 
 const TRIES = 3;
 
@@ -131,15 +131,27 @@ export async function saveNote(
           .prepare(
             `INSERT INTO notes (account_id, uid, content, title, chars, device, kind)
              SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7
-              WHERE ?9 = 1
+              WHERE ${writesLeft("?1", "?10")}
+                AND (?9 = 1
                  OR ((SELECT COUNT(*) FROM notes WHERE account_id = ?1 AND deleted_at IS NULL AND ${COUNTED}) < ?8
-                 AND (SELECT COUNT(*) FROM notes WHERE account_id = ?1 AND ${COUNTED}) < 3 * ?8)
+                 AND (SELECT COUNT(*) FROM notes WHERE account_id = ?1 AND ${COUNTED}) < 3 * ?8))
              ON CONFLICT (account_id, uid) DO NOTHING
              RETURNING version, updated_at`,
           )
           // "main" is always a plain note, and the fixed Focus and Reminders are of their own kind.
-          .bind(account, uid, sealed, title, chars, device, kindFor(uid, kind), limits.max_notes, isFixed(uid) ? 1 : 0),
-        countWrite(db, account),
+          .bind(
+            account,
+            uid,
+            sealed,
+            title,
+            chars,
+            device,
+            kindFor(uid, kind),
+            limits.max_notes,
+            isFixed(uid) ? 1 : 0,
+            limits.max_writes_day,
+          ),
+        countWrite(db, account, limits.max_writes_day),
       ]);
       const row = inserted!.results[0];
       if (row) return saved(row.version, row.updated_at);
@@ -154,19 +166,19 @@ export async function saveNote(
       .prepare(
         `INSERT INTO backups (account_id, note_uid, content, title, chars, version, device, saved_at)
          SELECT account_id, uid, content, title, chars, version, device, updated_at FROM notes
-          WHERE account_id = ?1 AND uid = ?2 AND version = ?3
+          WHERE account_id = ?1 AND uid = ?2 AND version = ?3 AND ${writesLeft("?1", "?4")}
          RETURNING id`,
       )
-      .bind(account, uid, current.version);
+      .bind(account, uid, current.version, limits.max_writes_day);
     // Saving also brings a deleted note back.
     const update = db
       .prepare(
         `UPDATE notes SET content = ?4, title = ?5, chars = ?6, version = version + 1, device = ?7,
                 updated_at = datetime('now'), deleted_at = NULL
-          WHERE account_id = ?1 AND uid = ?2 AND version = ?3
+          WHERE account_id = ?1 AND uid = ?2 AND version = ?3 AND ${writesLeft("?1", "?8")}
          RETURNING version, updated_at`,
       )
-      .bind(account, uid, current.version, sealed, title, chars, device);
+      .bind(account, uid, current.version, sealed, title, chars, device, limits.max_writes_day);
 
     const results = await db.batch<{ id: number; version: number; updated_at: string }>(
       keep
@@ -175,12 +187,13 @@ export async function saveNote(
             update,
             pruneByCount(db, account, uid, limits.max_backups),
             pruneBySize(db, account, limits.backup_storage_mb * MB),
-            countWrite(db, account),
+            countWrite(db, account, limits.max_writes_day),
           ]
-        : [update, countWrite(db, account)],
+        : [update, countWrite(db, account, limits.max_writes_day)],
     );
     const row = results[keep ? 1 : 0]!.results[0];
-    if (!row) continue; // Another save got there first.
+    // Another save got there first, or the day's writes were used up meanwhile: read again to tell which.
+    if (!row) continue;
 
     const backupId = keep ? (results[0]!.results[0]?.id ?? null) : null;
     const conflict = stale && backupId !== null;
