@@ -11,7 +11,7 @@ Each branch starts from `main`, so the pull requests do not depend on one anothe
 | # | Branch | Items | Notes |
 |---|---|---|---|
 | 1 | `fix/dev-note-key-and-ping-limits` | the two P0 fixes in "Done" below (dev note key; ping ceiling and IPv6 /64) | Pushed. Apply ping migration `0003` before deploying the ping Worker. |
-| 2 | `fix/write-limit-and-fixed-notes` | items 5 (the daily write limit) and 4 (no delete of Focus and Reminders) | Same files: `src/api/notes.ts`, `src/db/notes.ts`, `src/db/save.ts`, `src/db/writes.ts`. No migration. |
+| 2 | `fix/write-limit-and-fixed-notes` | item 5 (the daily write limit); item 4 was dropped, see it | Pushed. `src/db/notes.ts`, `src/db/save.ts`, `src/db/writes.ts`, design 6. No migration. |
 | 3 | `fix/session-revocation-and-ci` | items 3 (same-second sign-in) and 7 (`npm run contract` in CI) | Migration `0006` and a new cookie format: everyone signs in once more. The CI step needs branch 1 merged first (`wrangler.dev.jsonc`). |
 | 4 | `feat/admin-visibility` | items 6 (rows under an older key) and 9 (ping ceiling shown) | Both are admin pages. Needs branch 1 for the ceiling. |
 | 5 | `docs/status-refresh` | Stale docs, below | After the code branches, so the status lines match what merged. |
@@ -31,7 +31,7 @@ Each branch starts from `main`, so the pull requests do not depend on one anothe
 ## P1
 
 3. **Signing in again in the same second as a sign-out fails.** `revoked_sessions` (migration 0004) is keyed on `(account_id, signed_in_at)` in whole seconds, so the new session counts as revoked and answers `303 /signin`. Give each session a random id and revoke on `(account_id, session_id)`, or make a new sign-in later than any revoked one. Add a test: sign in, sign out, sign in at once, and the third request is `200`. A person cannot do this by hand; scripts and tests can.
-4. **`DELETE /api/v1/notes/focus` and `/reminders` are allowed.** Only `main` is refused (`src/api/notes.ts`). The page hides Delete, but the server should answer `403` as it does for `main` (use `isFixed`). A save brings them back, so nothing is lost, but the rule belongs on the server.
+4. ~~`DELETE /api/v1/notes/focus` and `/reminders` are allowed.~~ **Dropped: by design.** Spec 4.4 says a client may delete them and the next save brings them back; the page only hides Delete, and `client/pages/note.ts` handles it. Only reopen it if the owner wants the server to refuse (a spec change as well: `403` as for `main`).
 5. **The daily write limit can be passed.** `saveNote`, `setColor` and `deleteNote` read the day's count, then write, and `countWrite` always adds one: saves that arrive together all pass. `setFocus` already does it in one conditional `UPDATE`; use the same for the others, so the limit holds.
 6. **Key rotation is slow.** The daily job re-encrypts at most 20 rows or 40 000 characters a day (`src/jobs/reencrypt.ts`), so a few hundred rows (backups count) take weeks, and the old key must stay until `left: 0`. Show "rows still under an older key" on the dashboard, and raise the budget on the paid plan.
 7. **Run `npm run contract` in CI** (a local server with a throw-away `.dev.vars`). The vitest tests set the note key themselves, which is how P0 item 1 above went unseen.
