@@ -19,7 +19,7 @@ Addresses are `https://<worker>.<subdomain>.workers.dev`. There is no domain yet
 
 ## Tools
 
-- **Node.js** 22.19 or later (CI uses 24). `npm ci` installs everything else.
+- **Node.js** 24 or later (CI uses 26). `npm ci` installs everything else.
 - **Wrangler** (`npx wrangler …`) is the Cloudflare CLI used here. It may warn that `cf` is now recommended: ignore it. Do not install `cf` or migrate the config unless the owner asks.
 - **Vitest** runs the tests in the Workers runtime against a local D1. **esbuild** bundles `client/` into `public/app/`.
 - **GitHub CLI** (`gh`) for pull requests.
