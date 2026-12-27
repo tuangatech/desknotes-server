@@ -28,8 +28,9 @@ Times are US Eastern.
 - [x] 2026-12-27 10:12: each sign-in has an id of its own, and CI runs `npm run contract` (PR 9, branch `fix/session-revocation-and-ci`; items 3 and 7). Migration `0006` signs everyone out once.
 - [x] 2026-12-27 10:16: migration `0006` applied and DeskNotes deployed to staging with PRs 8 and 9.
 - [x] 2026-12-27 10:52: CI on Node 26, Node 24 or later required, hono and `@codemirror/view` patched (PR 10). Run `npm ci` on other machines.
-- [x] 2026-12-27 10:55: the admin pages show rows under an older note key and the days the ping ceiling was reached (PR 11, branch `feat/admin-visibility`; items 6 and 9). The ping Worker is not yet deployed to production.
+- [x] 2026-12-27 10:55: the admin pages show rows under an older note key and the days the ping ceiling was reached (PR 11, branch `feat/admin-visibility`; items 6 and 9).
 - [x] 2026-12-27 11:12: the ping Worker and DeskNotes deployed to staging with PRs 10 and 11.
+- [x] 2026-12-27 11:12: the ping Worker deployed to production with PR 11.
 
 ## P0
 
