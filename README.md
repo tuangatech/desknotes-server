@@ -31,7 +31,7 @@ Cloudflare Workers with TypeScript, Hono, D1 (SQLite) and Cron Triggers. Tests w
 
 ## Running it locally
 
-Needs Node.js 22.19 or later. No Cloudflare account is needed.
+Needs Node.js 22.19 or later. No Cloudflare account is needed. The commands are for PowerShell; on a Mac or Linux, type `curl` where they say `curl.exe`.
 
 Make a file `.dev.vars` in the project folder. Git ignores it.
 
@@ -71,6 +71,8 @@ curl.exe "http://127.0.0.1:8099/cdn-cgi/handler/scheduled"
 ```
 
 If `wrangler dev` cannot find `workerd` (a machine that blocks install scripts), run `npm rebuild workerd`.
+
+If `npm ci` fails with `UNABLE_TO_GET_ISSUER_CERT_LOCALLY` (a proxy that inspects TLS), set `NODE_EXTRA_CA_CERTS` to the proxy's root certificate file.
 
 ## Deploying
 

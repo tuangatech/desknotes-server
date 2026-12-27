@@ -1,6 +1,6 @@
 # DeskNotes Server: Design
 
-**Status:** draft; steps S1 to S4 are built and on staging, not in production · **Owner:** Tuan · **Last updated:** 2026-12-15
+**Status:** draft; steps S1 to S5 are built (S5.6 open) and on staging, with the reminder kind and the fixed Focus and Reminders notes; the usage ping is also in production, the server is not · **Owner:** Tuan · **Last updated:** 2026-12-27
 
 The [spec](01-server-specs.md) says what the server does. This document says how it is built; the order of work is in the [implementation plan](03-implementation-plan.md). Where the two disagree about behaviour, the spec wins. Choices marked **(proposed)** are open to change.
 
@@ -549,6 +549,8 @@ This computer (Windows 11), checked on 2026-12-14:
 | GitHub CLI | 2.102 | Optional |
 | VS Code | installed | Any editor will do |
 | Wrangler | not installed | Do **not** install it globally. It is a dependency of the project, run as `npx wrangler`, so everyone and CI use the same version |
+
+The table is the Windows machine's. A Mac with Node 26.4 and npm 11 also passed the tests and the type check.
 
 Nothing else is needed. Docker and a separate database are not.
 

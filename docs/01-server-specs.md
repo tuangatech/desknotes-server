@@ -1,6 +1,6 @@
 # DeskNotes Server: Spec
 
-**Status:** draft; built up to the admin pages and on staging, not in production · **Owner:** Tuan · **Last updated:** 2026-12-14
+**Status:** draft; steps S1 to S5 built (S5.6, the uptime check, open), with the reminder kind and the fixed Focus and Reminders notes; on staging, not in production · **Owner:** Tuan · **Last updated:** 2026-12-27
 
 This is the server for **DeskNotes Community**, a free, multi-user note service run by the author on Cloudflare. It has two repositories: this one for the server, private from version 1.0, and a public one for the desktop app (section 18).
 

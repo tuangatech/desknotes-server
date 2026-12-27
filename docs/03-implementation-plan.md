@@ -1,6 +1,6 @@
 # DeskNotes Server: Implementation plan
 
-**Status:** phases A to C done and on staging; phase D next, starting with the daily job (S5) · **Owner:** Tuan · **Last updated:** 2026-12-15
+**Status:** phases A to C done and on staging; S5 done except the uptime check (S5.6), S6 next · **Owner:** Tuan · **Last updated:** 2026-12-27
 
 The steps to version 1.0 and after it, in order. What the server does is in the [spec](01-server-specs.md); how it is built is in the [design](02-design.md).
 
@@ -15,7 +15,7 @@ Version 1.0 is the server and its web pages. The app, in [tuangatech/desknotes](
 | A. Ready to code | Set-up, S0 | An empty project that deploys, and proof the free plan can carry it | Done |
 | B. Server core | S1, S2 | Notes sync through the API; invited users get tokens | Done, on staging |
 | C. Web | S3, S4 | Notes in the browser and on the phone; admin pages | Done, on staging |
-| D. Release | S5, S6 | Version 1.0 | Next |
+| D. Release | S5, S6 | Version 1.0 | In progress: S5 done except S5.6, S6 next |
 | E. The app | after 1.0 | DeskNotes Community, in its own repository | Not started |
 
 ## 2. Phase A: ready to code
@@ -197,7 +197,7 @@ In order, after S3.
 
 Done when: an admin can invite and suspend an account, a changed interval is in the next reply's `X-Poll-Seconds`, and no admin page shows note text or a title.
 
-**Where S4 stands:** built, tested on a local server, on staging, and its pages checked by hand on 2026-12-14. The last daily job reads "not run yet" until step S5.
+**Where S4 stands:** built, tested on a local server, on staging, and its pages checked by hand on 2026-12-14. The daily job has since been built (S5.1), and the dashboard shows its last run.
 
 ## 5. Phase D: release
 
