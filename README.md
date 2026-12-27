@@ -89,6 +89,7 @@ npm run invite -- --url https://<your address> you@example.com
 ```
 
 - Save the note key in your password manager **before** you set it.
+- `/admin` needs Cloudflare Access in front of it, or it answers `404` anywhere but on your own computer. In **Zero Trust**, add a self-hosted application for your host name with the paths `admin` and `admin/*`, and a policy that allows your email only. Then set `ACCESS_TEAM_DOMAIN` (`https://<team>.cloudflareaccess.com`) and `ACCESS_AUD` (the application's AUD tag) with `wrangler secret put`, as above. Each environment has its own application and values.
 - For staging add `--env staging` to each command, with its own database (`desknotes-staging`), `SESSION_SECRET` and note key. Staging holds test data only.
 - Keep the two `triggers` lines (`0 3 * * *`) in `wrangler.local.jsonc` too, at the top and in `env.staging`: an environment does not inherit them, and a deploy without them removes the schedule. A change to a schedule takes up to 15 minutes to reach Cloudflare.
 - Releasing a change: CI is green, then migrations, then the deploy, to staging first, then production. Migrations are additive, so the old Worker runs on the new schema in between. `wrangler rollback` goes back to the old code, not the old data.
