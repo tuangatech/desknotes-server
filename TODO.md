@@ -25,8 +25,9 @@ Times are US Eastern.
 - [x] 2026-12-27 10:01: DeskNotes deployed to staging with PRs 5, 6 and 7.
 - [x] 2026-12-27 10:02: ping migration `0003` applied and the ping Worker deployed to production.
 - [x] 2026-12-27: stale docs brought up to date (status lines, README notes for Mac and proxies, design 10.1).
-- [x] 2026-12-27 10:12: the daily write limit holds when requests arrive together (PR 8, branch `fix/write-limit-and-fixed-notes`; item 5). Not deployed yet.
-- [x] 2026-12-27 10:12: each sign-in has an id of its own, and CI runs `npm run contract` (PR 9, branch `fix/session-revocation-and-ci`; items 3 and 7). Not deployed yet: apply migration `0006` first; everyone then signs in once more.
+- [x] 2026-12-27 10:12: the daily write limit holds when requests arrive together (PR 8, branch `fix/write-limit-and-fixed-notes`; item 5).
+- [x] 2026-12-27 10:12: each sign-in has an id of its own, and CI runs `npm run contract` (PR 9, branch `fix/session-revocation-and-ci`; items 3 and 7). Migration `0006` signs everyone out once.
+- [x] 2026-12-27 10:16: migration `0006` applied and DeskNotes deployed to staging with PRs 8 and 9.
 
 ## P0
 
