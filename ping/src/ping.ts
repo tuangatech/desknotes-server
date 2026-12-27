@@ -39,3 +39,17 @@ export function readPing(text: string): Ping | null {
   if (typeof id !== "string" || !ID.test(id)) return null;
   return { scene, app, os, mode, firstThisMonth, id };
 }
+
+/**
+ * Pings taken in one UTC day. A ping writes at most 4 rows (5 for a version new that day) and the daily job
+ * deletes its id, so this is about 50 000 of the 100 000 rows written a day that the free plan gives the
+ * whole account, DeskNotes included. Real use is one ping a day for each installation. Past it a ping is
+ * answered as before and writes nothing.
+ */
+export const MAX_PINGS_DAY = 10_000;
+
+/** App versions counted by name in one UTC day; the pings of any further one are counted as "other". */
+export const MAX_VERSIONS_DAY = 50;
+
+/** Days the count of a day's pings is kept, so that the admin page can say on which days counting stopped. */
+export const CAP_KEPT_DAYS = 30;

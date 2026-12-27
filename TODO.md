@@ -10,7 +10,7 @@ Each branch starts from `main`, so the pull requests do not depend on one anothe
 
 | # | Branch | Items | Notes |
 |---|---|---|---|
-| 4 | `feat/admin-visibility` | items 6 (rows under an older key) and 9 (ping ceiling shown) | Both are admin pages. The ceiling it shows is built. |
+| 4 | `feat/admin-visibility` | items 6 (rows under an older key) and 9 (ping ceiling shown) | Both are admin pages. Item 9 also changes `ping/` (the ceiling counts are kept 30 days): deploy the ping Worker to staging, then production, after the merge. |
 | 6 | `release/access-and-domain` | items 1 (Access on production) and 10 (HSTS `includeSubDomains`), and `workers_dev` off | Blocked on the owner: the domain. |
 | later | with the app repository | item 8 (shared reminder-syntax cases) | Needs the desktop repository. |
 
@@ -38,7 +38,7 @@ Times are US Eastern.
 ## P1
 
 4. ~~`DELETE /api/v1/notes/focus` and `/reminders` are allowed.~~ **Dropped: by design.** Spec 4.4 says a client may delete them and the next save brings them back; the page only hides Delete, and `client/pages/note.ts` handles it. Only reopen it if the owner wants the server to refuse (a spec change as well: `403` as for `main`).
-6. **Key rotation is slow.** The daily job re-encrypts at most 20 rows or 40 000 characters a day (`src/jobs/reencrypt.ts`), so a few hundred rows (backups count) take weeks, and the old key must stay until `left: 0`. Show "rows still under an older key" on the dashboard, and raise the budget on the paid plan.
+6. **Key rotation is slow.** The daily job re-encrypts at most 20 rows or 40 000 characters a day (`src/jobs/reencrypt.ts`), so a few hundred rows (backups count) take weeks, and the old key must stay until `left: 0`. Show "rows still under an older key" on the dashboard.
 
 ## P2
 

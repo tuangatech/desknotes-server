@@ -529,6 +529,7 @@ Under `/admin`, for signed-in accounts whose email is in `ADMIN_EMAILS`. Everyon
 |---|---|---|
 | Database size (of 500 MB; D1 reports it with every query) | over 350 MB | lower the storage limits, or move to Workers Paid |
 | Last daily job | older than 2 days | check the Cron Trigger |
+| Rows under an older note key (only while a newer `NOTE_KEY_n` is set) | any | the daily job moves 20 rows or 40 000 characters a day; keep the old keys until it reads 0 (8.5) |
 
 **Numbers:** accounts (all, and by state), new in 7 and 30 days, active in 1, 7 and 30 days, computers connected (Windows and Mac), notes, Focus notes, Reminders, storage used. Accounts by country and region.
 
@@ -581,6 +582,7 @@ Not part of DeskNotes: the daily counts of a [separate service](../ping/README.m
 - **Chart:** active each day by scene; installations each month over 12 months.
 - **Tables:** scene, country, app version, system and mode, each with its daily average and share.
 - **CSV:** the daily totals under the filters.
+- **Ceiling:** the service counts at most 10 000 pings a day. On a day it reached that, the page says so above the figures: the counts of that day, and so every figure that includes it, are incomplete. The days are kept for 30 days.
 
 Days are UTC. The counts hold no ids, so nothing on the page is about one installation.
 

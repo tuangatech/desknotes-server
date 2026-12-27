@@ -148,12 +148,22 @@ describe("POST /v1/ping", () => {
     expect((await env.PING_DB.prepare("SELECT * FROM ping_versions").all()).results).toEqual([]);
   });
 
-  it("starts each day's count again, and the daily job removes the earlier days", async () => {
-    await env.PING_DB.prepare("INSERT INTO ping_cap (day, pings) VALUES (date('now', '-1 day'), ?1)").bind(MAX_PINGS_DAY).run();
+  it("starts each day's count again, and the daily job keeps the earlier days for 30 days", async () => {
+    const day = (n: number) => env.PING_DB.prepare("SELECT date('now', ?1) AS day").bind(`-${n} days`).first<string>("day");
+    const [yesterday, kept, gone] = [(await day(1))!, (await day(30))!, (await day(31))!];
+    await env.PING_DB.batch(
+      [yesterday, kept, gone].map((at) =>
+        env.PING_DB.prepare("INSERT INTO ping_cap (day, pings) VALUES (?1, ?2)").bind(at, MAX_PINGS_DAY),
+      ),
+    );
     expect((await send(from())).status).toBe(204);
     expect(await rows()).toMatchObject([{ pings: 1 }]);
     await worker.scheduled({} as ScheduledController, open);
-    expect(await taken()).toEqual([{ day: today(), pings: 1 }]);
+    expect(await taken()).toEqual([
+      { day: kept, pings: MAX_PINGS_DAY },
+      { day: yesterday, pings: MAX_PINGS_DAY },
+      { day: today(), pings: 1 },
+    ]);
   });
 
   it("answers 400 to another content type, and takes one with a charset", async () => {
