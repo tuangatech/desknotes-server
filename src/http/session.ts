@@ -19,7 +19,7 @@ export async function sessionOf(c: Context<AppEnv>): Promise<SignedIn | null> {
   const value = cookieValue(c.req.header("Cookie"));
   const session = value ? await openSession(c.env.SESSION_SECRET, value) : null;
   if (!session) return null;
-  const owner = await findAccount(c.env.DB, session.account, session.signedInAt);
+  const owner = await findAccount(c.env.DB, session.account, session.id);
   // Signing out everywhere and a new key raise the version, which ends older cookies.
   if (!owner || owner.status === "invited" || owner.session_version !== session.version) return null;
   return { session, owner };
@@ -41,7 +41,7 @@ export async function withSession(c: Context<AppEnv>, signed: SignedIn, next: Ne
   if (needsRenewal(session) && !c.res.headers.has("Set-Cookie")) {
     c.res.headers.append(
       "Set-Cookie",
-      await sessionCookie(c.env.SESSION_SECRET, owner.id, session.version, session.signedInAt),
+      await sessionCookie(c.env.SESSION_SECRET, owner.id, session.version, session),
     );
   }
 }

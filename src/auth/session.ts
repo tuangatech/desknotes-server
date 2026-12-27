@@ -17,13 +17,18 @@ export interface Session {
   account: string;
   /** Must match the account's session_version. */
   version: number;
+  /** Names this sign-in, and is what Sign out ends. Random, made when the key or link is used; a renewed cookie keeps it. */
+  id: string;
   /** When the key or link was used, in Unix seconds. A renewed cookie keeps it. */
   signedInAt: number;
   expiresAt: number;
 }
 
-const FORMAT = /^(v1\.([a-z0-9-]{1,36})\.(\d{1,10})\.(\d{1,12})\.(\d{1,12}))\.([A-Za-z0-9_-]{43})$/;
+const FORMAT = /^(v2\.([a-z0-9-]{1,36})\.(\d{1,10})\.(\d{1,12})\.(\d{1,12})\.([A-Za-z0-9_-]{22}))\.([A-Za-z0-9_-]{43})$/;
 const encoder = new TextEncoder();
+
+/** A new sign-in's id: 16 random bytes, so that two sign-ins never share one, however close in time. */
+export const newSessionId = (): string => crypto.getRandomValues(new Uint8Array(16)).toBase64({ alphabet: "base64url", omitPadding: true });
 
 /** The current moment in Unix seconds. */
 export const nowSeconds = (): number => Math.floor(Date.now() / 1000);
@@ -49,8 +54,8 @@ function keyOf(secret: string): Promise<CryptoKey> {
 
 /** The cookie's value: the session and its signature. */
 export async function sealSession(secret: string, session: Session): Promise<string> {
-  const { account, version, signedInAt, expiresAt } = session;
-  const payload = `v1.${account}.${version}.${signedInAt}.${expiresAt}`;
+  const { account, version, signedInAt, expiresAt, id } = session;
+  const payload = `v2.${account}.${version}.${signedInAt}.${expiresAt}.${id}`;
   const signature = new Uint8Array(await crypto.subtle.sign("HMAC", await keyOf(secret), encoder.encode(payload)));
   return `${payload}.${signature.toBase64({ alphabet: "base64url", omitPadding: true })}`;
 }
@@ -59,7 +64,7 @@ export async function sealSession(secret: string, session: Session): Promise<str
 export async function openSession(secret: string, value: string): Promise<Session | null> {
   const match = FORMAT.exec(value);
   if (!match) return null;
-  const [, payload, account, version, signedInAt, expiresAt, signature] = match as unknown as string[];
+  const [, payload, account, version, signedInAt, expiresAt, id, signature] = match as unknown as string[];
   const genuine = await crypto.subtle.verify(
     "HMAC",
     await keyOf(secret),
@@ -69,20 +74,22 @@ export async function openSession(secret: string, value: string): Promise<Sessio
   if (!genuine || Number(expiresAt) <= nowSeconds()) return null;
   return {
     account: account!,
+    id: id!,
     version: Number(version),
     signedInAt: Number(signedInAt),
     expiresAt: Number(expiresAt),
   };
 }
 
-/** The Set-Cookie that signs a browser in. `signedInAt` is given when a session is carried on. */
+/** The Set-Cookie that signs a browser in. `carry` is the sign-in's id and time when a session is carried on: a new one is made without it. */
 export async function sessionCookie(
   secret: string,
   account: string,
   version: number,
-  signedInAt = nowSeconds(),
+  carry: Pick<Session, "id" | "signedInAt"> = { id: newSessionId(), signedInAt: nowSeconds() },
 ): Promise<string> {
-  const value = await sealSession(secret, { account, version, signedInAt, expiresAt: nowSeconds() + SESSION_SECONDS });
+  const { id, signedInAt } = carry;
+  const value = await sealSession(secret, { account, version, id, signedInAt, expiresAt: nowSeconds() + SESSION_SECONDS });
   return `${SESSION_COOKIE}=${value}; Max-Age=${SESSION_SECONDS}; ${ATTRIBUTES}`;
 }
 

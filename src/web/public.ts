@@ -100,6 +100,6 @@ publicPages.post("/signin", openToAll, async (c) => {
 publicPages.post("/logout", openToAll, async (c) => {
   const value = cookieValue(c.req.header("Cookie"));
   const session = value ? await openSession(c.env.SESSION_SECRET, value) : null;
-  if (session) await revokeSession(c.env.DB, session.account, session.signedInAt, nowSeconds() + SESSION_SECONDS);
+  if (session) await revokeSession(c.env.DB, session.account, session.id, nowSeconds() + SESSION_SECONDS);
   return redirect("/signin", CLEARED_COOKIE);
 });

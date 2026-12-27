@@ -58,15 +58,15 @@ export function findToken(db: D1Database, hash: string): Promise<TokenOwner | nu
 }
 
 /** The account a session cookie names, or null. Null too when that sign-in was ended by Sign out. */
-export function findAccount(db: D1Database, id: string, signedInAt: number): Promise<Account | null> {
+export function findAccount(db: D1Database, id: string, sessionId: string): Promise<Account | null> {
   return db
     .prepare(
       `SELECT id, email, status, session_version, delete_after, deleted_by, key_replaced_at, last_seen_at, country
          FROM accounts
         WHERE id = ?1
-          AND NOT EXISTS (SELECT 1 FROM revoked_sessions r WHERE r.account_id = ?1 AND r.signed_in_at = ?2)`,
+          AND NOT EXISTS (SELECT 1 FROM revoked_sessions r WHERE r.account_id = ?1 AND r.session_id = ?2)`,
     )
-    .bind(id, signedInAt)
+    .bind(id, sessionId)
     .first<Account>();
 }
 
@@ -150,13 +150,13 @@ export function replaceKey(db: D1Database, account: AccountId, version: number, 
  * Ends one sign-in: this cookie and every renewal of it. The row is kept 30 days, the longest a cookie
  * made before now can live: a copy renewed just before sign-out expires within that time.
  */
-export async function revokeSession(db: D1Database, account: string, signedInAt: number, expiresAt: number): Promise<void> {
+export async function revokeSession(db: D1Database, account: string, sessionId: string, expiresAt: number): Promise<void> {
   await db
     .prepare(
-      `INSERT OR IGNORE INTO revoked_sessions (account_id, signed_in_at, expires_at)
+      `INSERT OR IGNORE INTO revoked_sessions (account_id, session_id, expires_at)
        SELECT id, ?2, ?3 FROM accounts WHERE id = ?1`,
     )
-    .bind(account, signedInAt, expiresAt)
+    .bind(account, sessionId, expiresAt)
     .run();
 }
 

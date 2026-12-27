@@ -5,7 +5,7 @@ import { env } from "cloudflare:workers";
 import { emailFrom, invitationSql } from "../scripts/invite-sql";
 import { app } from "../src/app";
 import { accountIdFromCredential, type AccountId } from "../src/auth/account-id";
-import { sessionCookie } from "../src/auth/session";
+import { newSessionId, sessionCookie } from "../src/auth/session";
 import { hashSecret, newAccountKey, newToken } from "../src/auth/token";
 import { noteCipher } from "../src/db/crypto";
 import { forgetSettings } from "../src/db/settings";
@@ -65,11 +65,11 @@ export function browse(cookie: string, method: string, path: string, options: Se
 }
 
 /** The cookie of a new session of an account, as signing in would set it. */
-export async function signInAs(id: string, signedInAt?: number): Promise<string> {
+export async function signInAs(id: string, signedInAt?: number, sessionId = newSessionId()): Promise<string> {
   const version = await env.DB.prepare("SELECT session_version FROM accounts WHERE id = ?1")
     .bind(id)
     .first<number>("session_version");
-  return (await sessionCookie(env.SESSION_SECRET, id, version!, signedInAt)).split(";")[0]!;
+  return (await sessionCookie(env.SESSION_SECRET, id, version!, signedInAt === undefined ? undefined : { id: sessionId, signedInAt })).split(";")[0]!;
 }
 
 /** One column or more of an account's row. */
