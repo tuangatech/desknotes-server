@@ -3,7 +3,7 @@
 
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
-import worker, { type PingEnv } from "../ping/src/index";
+import worker, { MAX_PINGS_DAY, type PingEnv } from "../ping/src/index";
 import raw from "../ping/wrangler.jsonc?raw";
 
 const good = { v: 1, scene: "farmhouse", app: "0.4.1", os: "win32", mode: "desktop", firstThisMonth: false };
@@ -19,12 +19,13 @@ interface Options {
   country?: string;
   type?: string;
   bindings?: PingEnv;
+  address?: string;
 }
 
-function send(body: unknown, { method = "POST", path = "/v1/ping", country, type = "application/json", bindings = open }: Options = {}) {
+function send(body: unknown, { method = "POST", path = "/v1/ping", country, type = "application/json", bindings = open, address = "203.0.113.7" }: Options = {}) {
   const request = new Request(`https://ping.test${path}`, {
     method,
-    headers: { "Content-Type": type, "CF-Connecting-IP": "203.0.113.7" },
+    headers: { "Content-Type": type, "CF-Connecting-IP": address },
     body: method === "GET" ? null : typeof body === "string" ? body : JSON.stringify(body),
     cf: country ? { country } : {},
   });
@@ -34,7 +35,16 @@ function send(body: unknown, { method = "POST", path = "/v1/ping", country, type
 const rows = async () => (await env.PING_DB.prepare("SELECT * FROM ping_counts ORDER BY country, scene").all()).results;
 const seen = async () => (await env.PING_DB.prepare("SELECT day, id FROM ping_seen ORDER BY day").all()).results;
 
-beforeEach(() => env.PING_DB.batch([env.PING_DB.prepare("DELETE FROM ping_counts"), env.PING_DB.prepare("DELETE FROM ping_seen")]));
+beforeEach(() =>
+  env.PING_DB.batch([
+    env.PING_DB.prepare("DELETE FROM ping_counts"),
+    env.PING_DB.prepare("DELETE FROM ping_seen"),
+    env.PING_DB.prepare("DELETE FROM ping_cap"),
+  ]),
+);
+
+const taken = async () => (await env.PING_DB.prepare("SELECT day, pings FROM ping_cap ORDER BY day").all()).results;
+const today = () => new Date().toISOString().slice(0, 10);
 
 describe("POST /v1/ping", () => {
   it("adds up pings of one kind in one row, counting the firsts of the month apart", async () => {
@@ -98,6 +108,38 @@ describe("POST /v1/ping", () => {
     expect(await seen()).toEqual([{ day: new Date().toISOString().slice(0, 10), id: ping.id }]);
   });
 
+  it("counts the pings of the day, repeats of an id included, in one row", async () => {
+    const ping = from();
+    await send(ping);
+    await send(ping);
+    await send(from());
+    expect(await taken()).toEqual([{ day: today(), pings: 3 }]);
+  });
+
+  it("stops counting at the day's ceiling, answers as before, and writes no row past it", async () => {
+    await env.PING_DB.prepare("INSERT INTO ping_cap (day, pings) VALUES (date('now'), ?1)").bind(MAX_PINGS_DAY - 1).run();
+    expect((await send(from())).status).toBe(204);
+    expect(await rows()).toMatchObject([{ pings: 1 }]);
+    expect(await seen()).toHaveLength(1);
+
+    // The ceiling is reached: a new id, an id seen today and a new kind of ping all leave the database as it was.
+    const before = JSON.stringify([await rows(), await seen(), await taken()]);
+    const known = (await seen())[0]!["id"] as string;
+    for (const ping of [from(), from({ scene: "lake", os: "darwin" }), from({ id: known })]) {
+      expect((await send(ping, { country: "DE" })).status).toBe(204);
+    }
+    expect(JSON.stringify([await rows(), await seen(), await taken()])).toBe(before);
+    expect(await taken()).toEqual([{ day: today(), pings: MAX_PINGS_DAY }]);
+  });
+
+  it("starts each day's count again, and the daily job removes the earlier days", async () => {
+    await env.PING_DB.prepare("INSERT INTO ping_cap (day, pings) VALUES (date('now', '-1 day'), ?1)").bind(MAX_PINGS_DAY).run();
+    expect((await send(from())).status).toBe(204);
+    expect(await rows()).toMatchObject([{ pings: 1 }]);
+    await worker.scheduled({} as ScheduledController, open);
+    expect(await taken()).toEqual([{ day: today(), pings: 1 }]);
+  });
+
   it("answers 400 to another content type, and takes one with a charset", async () => {
     expect((await send(from(), { type: "text/plain" })).status).toBe(400);
     expect((await send(from(), { type: "application/json; charset=utf-8" })).status).toBe(204);
@@ -116,6 +158,14 @@ describe("POST /v1/ping", () => {
     expect(answer.headers.get("Retry-After")).toBe("60");
     expect(keys).toEqual(["ping:203.0.113.7"]);
     expect(await rows()).toEqual([]);
+  });
+
+  it("limits an IPv6 caller by its /64, so that new addresses of one network share a count", async () => {
+    const keys: string[] = [];
+    const watching: PingEnv = { DB: env.PING_DB, LIMIT: { limit: async ({ key }) => (keys.push(key), { success: true }) } };
+    await send(from(), { bindings: watching, address: "2001:db8:abcd:12:1:2:3:4" });
+    await send(from(), { bindings: watching, address: "2001:db8:abcd:12:ffff:eeee:dddd:cccc" });
+    expect(keys).toEqual(["ping:2001:db8:abcd:12::/64", "ping:2001:db8:abcd:12::/64"]);
   });
 
   it("answers 503 when the database fails, so that the app tries again", async () => {

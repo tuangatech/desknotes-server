@@ -110,7 +110,7 @@ npm run invite -- --url https://<your address> you@example.com
 
 | Command | What it does |
 |---|---|
-| `npm run dev` | Local server on port 8099, with the scheduled-job URL |
+| `npm run dev` | Local server on port 8099, with the scheduled-job URL. It uses `wrangler.dev.jsonc`, which also reads `NOTE_KEY_1` from `.dev.vars`; keep the two wrangler files in step (a test checks) |
 | `npm test` | All tests (Vitest, in the Workers runtime, against a real local D1) |
 | `npm run typecheck` | Types for the Worker and the browser code |
 | `npm run build` | Bundles `client/` into `public/app/` (`dev` and `deploy` do it themselves) |
