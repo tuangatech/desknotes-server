@@ -309,7 +309,7 @@ save(account, uid, content, base_version, device, kind), at most 3 tries:
 | A retry after a lost reply is harmless | The same text is a no-op |
 | The daily write limit cannot be passed by requests that arrive together | Every statement of a save, colour change or delete that changes something is conditional on the account having writes left, and the statement that counts the write is last in the same batch (`src/db/writes.ts`: `writesLeft`, `countWrite`). D1 runs one batch at a time, so each sees the count as the one before it left it. A delete puts the count first, because it counts only a live note, and its update takes away what that count has just added with `changes()`. A request that finds nothing changed reads the count again to say `429` or not |
 
-Accepted looseness: the storage limit is read before the write, so parallel requests can pass it by a few. The daily write limit is read first as well, to refuse early and without work, but it is the conditional statements above that hold it. A refused write counts nothing; a retried one (the note changed under it) counts once, when it is stored.
+Accepted looseness: the storage limit is read before the write, so parallel requests can pass it by a few. The daily write limit is read first as well, to refuse early and without work, but it is the conditional statements above that hold it. A write refused at the limit counts nothing. As before, a save that stores nothing for another reason (the note limit, or the note changed under it and is tried again) may still be counted.
 
 Version 1.0 has no restore: a deleted note comes back only when changed text is saved to it, and backups are read through the export.
 
