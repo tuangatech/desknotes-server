@@ -28,6 +28,7 @@ Times are US Eastern.
 - [x] 2026-12-27 10:12: the daily write limit holds when requests arrive together (PR 8, branch `fix/write-limit-and-fixed-notes`; item 5).
 - [x] 2026-12-27 10:12: each sign-in has an id of its own, and CI runs `npm run contract` (PR 9, branch `fix/session-revocation-and-ci`; items 3 and 7). Migration `0006` signs everyone out once.
 - [x] 2026-12-27 10:16: migration `0006` applied and DeskNotes deployed to staging with PRs 8 and 9.
+- [x] 2026-12-27 10:52: CI on Node 26, Node 24 or later required, hono and `@codemirror/view` patched (PR 10). Run `npm ci` on other machines. Not deployed yet.
 
 ## P0
 
