@@ -240,7 +240,7 @@ How [spec 10](01-server-specs.md#10-admin-pages) is built.
 | Last daily job | The `daily_job_at` row of `settings`, which the job of step S5 writes. Until then the line warns |
 | Rows under an older key | `countOlder` of `jobs/reencrypt.ts`, run when the page is opened and only while a newer `NOTE_KEY_n` is set (two scans, over rows and not text). The line is left out while only key 1 exists |
 | Estimate of requests | `notes/estimate.ts`, used by the server and by the page's script |
-| 2ndDesktop usage | A second D1 binding, `PING_DB`, to the database of the ping Worker (`ping/`). `db/ping.ts` only reads it. If it cannot be read, that page says so and the rest work. The days that reached the ping's daily ceiling come from its `ping_cap` table; the limits are in `ping/src/ping.ts`, which both Workers import The chart is SVG drawn by the server, as the policy refuses inline styles |
+| 2ndDesktop usage | A second D1 binding, `PING_DB`, to the database of the ping Worker (`ping/`). `db/ping.ts` only reads it. If it cannot be read, that page says so and the rest work. The days that reached the ping's daily ceiling come from its `ping_cap` table; the limits are in `ping/src/ping.ts`, which both Workers import. The chart is SVG drawn by the server, as the policy refuses inline styles |
 
 ## 5. Data model
 
