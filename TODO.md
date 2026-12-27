@@ -4,6 +4,20 @@ For the Claude session on the Windows computer, and for the owner. Fix what is l
 
 Priority: **P0** before anyone but the owner uses the server, **P1** before version 1.0, **P2** when there is time. Items marked **Owner** need the owner's Cloudflare account or a decision, and cannot be done in code alone.
 
+## Order of the fixes, one branch for 2 or 3 items
+
+Each branch starts from `main`, so the pull requests do not depend on one another's commits, except where it says so. A branch leaves this file alone; delete the numbered items it fixed, and the branch's row, in the pull request that merges it (or after). Merge 1 to 3 in this order.
+
+| # | Branch | Items | Notes |
+|---|---|---|---|
+| 1 | `fix/dev-note-key-and-ping-limits` | the two P0 fixes in "Done" below (dev note key; ping ceiling and IPv6 /64) | Pushed. Apply ping migration `0003` before deploying the ping Worker. |
+| 2 | `fix/write-limit-and-fixed-notes` | items 5 (the daily write limit) and 4 (no delete of Focus and Reminders) | Same files: `src/api/notes.ts`, `src/db/notes.ts`, `src/db/save.ts`, `src/db/writes.ts`. No migration. |
+| 3 | `fix/session-revocation-and-ci` | items 3 (same-second sign-in) and 7 (`npm run contract` in CI) | Migration `0006` and a new cookie format: everyone signs in once more. The CI step needs branch 1 merged first (`wrangler.dev.jsonc`). |
+| 4 | `feat/admin-visibility` | items 6 (rows under an older key) and 9 (ping ceiling shown) | Both are admin pages. Needs branch 1 for the ceiling. |
+| 5 | `docs/status-refresh` | Stale docs, below | After the code branches, so the status lines match what merged. |
+| 6 | `release/access-and-domain` | items 1 (Access check in the Worker) and 10 (HSTS `includeSubDomains`), and `workers_dev` off | Blocked on the owner: the Access application and the domain. |
+| later | with the app repository | item 8 (shared reminder-syntax cases) | Needs the desktop repository. |
+
 ## Done on branch `fix/dev-note-key-and-ping-limits` (merge it, then delete this section)
 
 - **P0, local dev could not save a note.** `wrangler dev` reads from `.dev.vars` only the names in `secrets.required`, and `NOTE_KEY_1` had been taken out of it. `npm run dev` now uses `wrangler.dev.jsonc` (the same, with `NOTE_KEY_1` listed). `tests/config.test.ts` fails if the two files differ in anything else. Proved by hand: `npm run contract` passes all checks and the daily job answers `200`.
