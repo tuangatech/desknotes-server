@@ -184,9 +184,9 @@ In step S0 all three were filled in for a home connection. It is where the netwo
 | Account and database ids | `wrangler.local.jsonc`, not in git | By hand |
 | `SESSION_SECRET`, `NOTE_KEY_1`, `ADMIN_EMAILS` | Worker secrets; `.dev.vars` locally | `wrangler secret put` |
 | `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD` (8.6) | Worker secrets; not used locally | `wrangler secret put` |
-| Names of the secrets the code uses | `wrangler.jsonc` (`secrets.required`, in each environment) | A deploy |
+| Names of the secrets the code uses | `wrangler.jsonc` (`secrets.required`, in each environment), and `wrangler.dev.jsonc` for `npm run dev` | A deploy |
 
-`secrets.required` gives the secrets their types without `.dev.vars`, which CI does not have. Only the names listed there are read from `.dev.vars`, so a new secret is added to it with the code that first uses it. Those are `SESSION_SECRET`, `NOTE_KEY_1` and `ADMIN_EMAILS`, addresses separated by commas or spaces.
+`secrets.required` gives the secrets their types without `.dev.vars`, which CI does not have. Only the names listed there are read from `.dev.vars`, so a new secret is added to it with the code that first uses it. The deploy configuration lists `SESSION_SECRET` and `ADMIN_EMAILS`, not the note keys: after a key rotation the old one is deleted, and a deploy that required it would fail (8.5). `npm run dev` therefore uses `wrangler.dev.jsonc`, the same configuration with `NOTE_KEY_1` listed too, so that `.dev.vars` supplies it; `tests/config.test.ts` fails if the two files differ in anything else. `ADMIN_EMAILS` holds addresses separated by commas or spaces.
 
 Not a YAML file: it would be built into the Worker at deploy, so changing it would still need a deploy, and it would need a parser.
 
@@ -769,7 +769,7 @@ The run reports `reencrypted: {done, left}` in its log line while a second key i
 
 If a row cannot be read, the run fails and the log says how many: do not remove the old key until that is explained.
 
-**Found by the trial:** `wrangler.jsonc` listed `NOTE_KEY_1` under `secrets.required`, so the first deploy after the old key was deleted failed. The note keys are no longer listed there (only `SESSION_SECRET` and `ADMIN_EMAILS`); a Worker with no note key answers `503` at the first read or save, not at deploy. The tests declare `NOTE_KEY_1` themselves (`tests/env.d.ts`).
+**Found by the trial:** `wrangler.jsonc` listed `NOTE_KEY_1` under `secrets.required`, so the first deploy after the old key was deleted failed. The note keys are no longer listed there (only `SESSION_SECRET` and `ADMIN_EMAILS`); a Worker with no note key answers `503` at the first read or save, not at deploy. The tests declare `NOTE_KEY_1` themselves (`tests/env.d.ts`), which is why they did not notice that local development then had no key either: `wrangler dev` reads from `.dev.vars` only the listed names. Fixed with `wrangler.dev.jsonc` (4.5), checked by `npm run contract`.
 
 ### 12.2 Restore
 

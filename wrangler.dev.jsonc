@@ -1,0 +1,25 @@
+// wrangler.dev.jsonc
+// Used by `npm run dev` only. It is wrangler.jsonc with one difference: NOTE_KEY_1 is required.
+// Wrangler reads from .dev.vars only the names a config lists in secrets.required, so without it the
+// local Worker has no note key (a save answers 503, "no note key is set"). The deploy configs leave
+// the note keys out on purpose: after a key rotation the old one is deleted, and a deploy that
+// required it would fail (design 8.5). tests/config.test.ts fails when the two files differ in
+// anything else, so a change to wrangler.jsonc is made here too.
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "desknotes",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "assets": { "directory": "./public" },
+  "build": { "command": "node scripts/build.mjs", "watch_dir": "client" },
+  "observability": { "enabled": true, "logs": { "invocation_logs": false } },
+  "d1_databases": [
+    { "binding": "DB", "database_name": "desknotes", "database_id": "local" },
+    { "binding": "PING_DB", "database_name": "usage-ping", "database_id": "local-ping" }
+  ],
+  "secrets": { "required": ["SESSION_SECRET", "NOTE_KEY_1", "ADMIN_EMAILS"] },
+  "ratelimits": [{ "name": "LIMIT", "namespace_id": "1001", "simple": { "limit": 120, "period": 60 } }],
+  "triggers": { "crons": ["0 3 * * *"] }
+}

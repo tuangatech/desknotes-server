@@ -6,7 +6,7 @@
     "node": ">=22.19"
   },
   "scripts": {
-    "dev": "wrangler dev --port 8099 --infer-origin-from-routes=false --test-scheduled",
+    "dev": "wrangler dev -c wrangler.dev.jsonc --port 8099 --infer-origin-from-routes=false --test-scheduled",
     "build": "node scripts/build.mjs",
     "test": "vitest run",
     "types": "wrangler types",

@@ -3,6 +3,7 @@
 // Of the address, only the country code is kept. The app's random id is kept until its day is over,
 // so that a second ping of the day is not counted.
 
+import { addressGroup } from "../../src/http/address";
 import { readPing, type Ping } from "./ping";
 
 export interface PingEnv {
@@ -12,13 +13,23 @@ export interface PingEnv {
 
 const MAX_BYTES = 256;
 
+/**
+ * Pings taken in one UTC day. A ping writes at most 4 rows (5 for a version new that day) and the daily job
+ * deletes its id, so this is about 50 000 of the 100 000 rows written a day that the free plan gives the
+ * whole account, DeskNotes included. Real use is one ping a day for each installation. Past it a ping is
+ * answered as before and writes nothing.
+ */
+export const MAX_PINGS_DAY = 10_000;
+
+/** App versions counted by name in one UTC day; the pings of any further one are counted as "other". */
+export const MAX_VERSIONS_DAY = 50;
+
 const reply = (status: number, headers: Record<string, string> = {}): Response =>
   new Response(null, { status, headers: { "Cache-Control": "no-store", ...headers } });
 
-/** Counted in memory by Cloudflare, per address. Nothing is written. */
+/** Counted in memory by Cloudflare, per address (an IPv6 one as its /64). Nothing is written. */
 async function allowed(env: PingEnv, request: Request, what: string): Promise<boolean> {
-  const address = request.headers.get("CF-Connecting-IP") ?? "unknown";
-  const { success } = await env.LIMIT.limit({ key: `${what}:${address}` });
+  const { success } = await env.LIMIT.limit({ key: `${what}:${addressGroup(request.headers.get("CF-Connecting-IP"))}` });
   return success;
 }
 
@@ -47,19 +58,38 @@ function countryOf(request: Request): string {
   return typeof country === "string" && /^[A-Z]{2}$/.test(country) ? country : "XX";
 }
 
-/** Counts the ping unless its id has pinged today. A batch is one transaction. */
+/**
+ * Counts the ping unless its id has pinged today or the day's ceiling is reached. A batch is one
+ * transaction and D1 runs one at a time, so the ceiling holds however many pings arrive together.
+ * Every write is conditional on the ceiling, so a ping past it writes no row at all.
+ */
 async function count(db: D1Database, ping: Ping, country: string): Promise<void> {
+  const room = "(SELECT pings FROM ping_cap WHERE day = date('now')) < ?1";
+  const unseen = "NOT EXISTS (SELECT 1 FROM ping_seen WHERE day = date('now') AND id = ?3)";
   await db.batch([
+    db.prepare("INSERT OR IGNORE INTO ping_cap (day, pings) VALUES (date('now'), 0)"),
+    db
+      .prepare(
+        `INSERT OR IGNORE INTO ping_versions (day, app)
+         SELECT date('now'), ?2
+          WHERE ${room} AND ${unseen} AND (SELECT count(*) FROM ping_versions WHERE day = date('now')) < ?4`,
+      )
+      .bind(MAX_PINGS_DAY, ping.app, ping.id, MAX_VERSIONS_DAY),
     db
       .prepare(
         `INSERT INTO ping_counts (day, scene, app, os, mode, country, pings, month_first)
-         SELECT date('now'), ?1, ?2, ?3, ?4, ?5, 1, ?6
-          WHERE NOT EXISTS (SELECT 1 FROM ping_seen WHERE day = date('now') AND id = ?7)
+         SELECT date('now'), ?2,
+                CASE WHEN EXISTS (SELECT 1 FROM ping_versions WHERE day = date('now') AND app = ?3) THEN ?3 ELSE 'other' END,
+                ?4, ?5, ?6, 1, ?7
+          WHERE ${room} AND NOT EXISTS (SELECT 1 FROM ping_seen WHERE day = date('now') AND id = ?8)
          ON CONFLICT (day, scene, app, os, mode, country) DO UPDATE
          SET pings = pings + 1, month_first = month_first + excluded.month_first`,
       )
-      .bind(ping.scene, ping.app, ping.os, ping.mode, country, ping.firstThisMonth ? 1 : 0, ping.id),
-    db.prepare("INSERT OR IGNORE INTO ping_seen (day, id) VALUES (date('now'), ?1)").bind(ping.id),
+      .bind(MAX_PINGS_DAY, ping.scene, ping.app, ping.os, ping.mode, country, ping.firstThisMonth ? 1 : 0, ping.id),
+    db
+      .prepare(`INSERT OR IGNORE INTO ping_seen (day, id) SELECT date('now'), ?2 WHERE ${room}`)
+      .bind(MAX_PINGS_DAY, ping.id),
+    db.prepare("UPDATE ping_cap SET pings = pings + 1 WHERE day = date('now') AND pings < ?1").bind(MAX_PINGS_DAY),
   ]);
 }
 
@@ -82,9 +112,13 @@ async function handleHealth(request: Request, env: PingEnv): Promise<Response> {
 }
 
 export default {
-  /** The daily job: the ids of earlier days are no longer needed. */
+  /** The daily job: the ids, versions and ceilings of earlier days are no longer needed. */
   async scheduled(_controller: ScheduledController, env: PingEnv): Promise<void> {
-    await env.DB.prepare("DELETE FROM ping_seen WHERE day < date('now')").run();
+    await env.DB.batch([
+      env.DB.prepare("DELETE FROM ping_seen WHERE day < date('now')"),
+      env.DB.prepare("DELETE FROM ping_cap WHERE day < date('now')"),
+      env.DB.prepare("DELETE FROM ping_versions WHERE day < date('now')"),
+    ]);
   },
 
   async fetch(request: Request, env: PingEnv): Promise<Response> {

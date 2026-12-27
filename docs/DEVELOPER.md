@@ -65,6 +65,8 @@ npm run ping:migrate:local
 npm run ping:dev
 ```
 
+`npm run dev` uses `wrangler.dev.jsonc`: a change to `wrangler.jsonc` is made there too.
+
 ## Test
 
 Run the first two before every commit.
