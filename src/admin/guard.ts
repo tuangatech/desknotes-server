@@ -10,6 +10,7 @@ import { sameOrigin } from "../http/origin";
 import { sessionOf, withSession } from "../http/session";
 import { changes } from "../web/guard";
 import { message, page } from "../web/page";
+import { passedAccess } from "./access";
 import { isAdmin } from "./who";
 
 /** A session signed in longer ago than this is not an admin session. */
@@ -19,6 +20,7 @@ export const adminOnly = createMiddleware<AppEnv>(async (c, next) => {
   const signed = await sessionOf(c);
   const limited = await overLimit(c, signed ? `account:${signed.owner.id}` : addressKey(c));
   if (limited) return limited;
+  if (!(await passedAccess(c.env, c.req.raw))) return c.notFound();
   if (!signed || signed.owner.status !== "active" || !isAdmin(c.env, signed.owner.email)) return c.notFound();
   if (nowSeconds() - signed.session.signedInAt >= ADMIN_SIGN_IN_SECONDS) {
     return page(
