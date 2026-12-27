@@ -19,8 +19,9 @@ Each branch starts from `main`, so the pull requests do not depend on one anothe
 
 ## Done
 
-- Local dev note key; ping ceiling, version limit and IPv6 /64 (PR 6). **Owner:** apply `ping/migrations/0003_ping_cap.sql` to `usage-ping-staging` and `usage-ping` *before* deploying the ping Worker (`ping/README.md`, Deploy).
+- Local dev note key; ping ceiling, version limit and IPv6 /64 (PR 6). Migration `0003` is applied and the ping Worker deployed, staging and production (2026-12-27).
 - Cloudflare Access on `/admin`, with the Worker's own check of the token (PR 7). Works on staging.
+- Dependency updates (PR 5). DeskNotes staging is deployed with PRs 5, 6 and 7 (2026-12-27). Run `npm ci` on other machines.
 
 ## P0
 
