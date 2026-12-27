@@ -134,6 +134,55 @@ describe("the writes of a day", () => {
     expect((await user.list()).status).toBe(200);
   });
 
+  it("holds when requests arrive together: only the writes that are left get through", async () => {
+    const user = await newAccount();
+    for (const uid of ["a", "b", "c", "d"]) await user.save(uid, "text");
+    const used = async () =>
+      env.DB.prepare("SELECT writes_today AS n FROM accounts WHERE id = ?1").bind(user.id).first<number>("n");
+
+    // Three writes are left, and ten requests ask for them: new notes, edits, colours and deletes.
+    await setWrites(user, 997);
+    const replies = await Promise.all([
+      user.put("e", "new"),
+      user.put("f", "new"),
+      user.put("a", "edited", 1),
+      user.put("b", "edited", 1),
+      user.paint("c", "red"),
+      user.paint("d", "red"),
+      user.remove("a"),
+      user.remove("b"),
+      user.remove("c"),
+      user.remove("d"),
+    ]);
+    const answers = replies.map((reply) => reply.status);
+    expect(answers.filter((status) => status === 429)).toHaveLength(7);
+    expect(answers.filter((status) => status === 200)).toHaveLength(3);
+    expect(await used()).toBe(1_000);
+  });
+
+  it("does not change a note whose write is refused", async () => {
+    const user = await newAccount();
+    await user.save("a", "text");
+    await setWrites(user, 1_000);
+    for (const reply of [await user.put("a", "more", 1), await user.paint("a", "red"), await user.remove("a")]) {
+      expect(reply.status).toBe(429);
+    }
+    expect(await user.content("a")).toBe("text");
+    expect(await user.backups("a")).toEqual([]);
+    expect((await user.notes()).find((note) => note.uid === "a")?.color).toBeNull();
+    expect(await user.count("deleted_at IS NOT NULL")).toBe(0);
+  });
+
+  it("takes the last write of the day for a delete, and counts it once", async () => {
+    const user = await newAccount();
+    await user.save("a", "text");
+    await setWrites(user, 999);
+    expect((await user.remove("a")).status).toBe(200);
+    expect(await user.count("deleted_at IS NOT NULL")).toBe(1);
+    const row = await env.DB.prepare("SELECT writes_today AS n FROM accounts WHERE id = ?1").bind(user.id).first("n");
+    expect(row).toBe(1_000);
+  });
+
   it("starts again at 00:00 UTC", async () => {
     const user = await newAccount();
     await setWrites(user, 1_000, "-1 day");

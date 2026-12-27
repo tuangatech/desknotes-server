@@ -307,10 +307,9 @@ save(account, uid, content, base_version, device, kind), at most 3 tries:
 | A replaced text is backed up exactly when the update happens | Both statements test the same version, in one transaction |
 | Two creates cannot pass the note limit | The count and the insert are one statement. The fixed `focus` and `reminders` notes (`src/notes/fixed.ts`) are not counted, and are inserted whatever the count |
 | A retry after a lost reply is harmless | The same text is a no-op |
+| The daily write limit cannot be passed by requests that arrive together | Every statement of a save, colour change or delete that changes something is conditional on the account having writes left, and the statement that counts the write is last in the same batch (`src/db/writes.ts`: `writesLeft`, `countWrite`). D1 runs one batch at a time, so each sees the count as the one before it left it. A delete puts the count first, because it counts only a live note, and its update takes away what that count has just added with `changes()`. A request that finds nothing changed reads the count again to say `429` or not |
 
-Accepted looseness: the daily write count and the storage limit are read before the write, so parallel requests can pass them by a few. A refused or retried write may still be counted.
-
-`setFocus` checks and counts in one conditional `UPDATE`, which is exact. Saving a note keeps the read first: it already reads the count together with the note, so one statement would save no call, and it is the most important path. `setColor` and `deleteNote` read the count in a call of their own and could follow `setFocus`; that waits until after 1.0.
+Accepted looseness: the storage limit is read before the write, so parallel requests can pass it by a few. The daily write limit is read first as well, to refuse early and without work, but it is the conditional statements above that hold it. A refused write counts nothing; a retried one (the note changed under it) counts once, when it is stored.
 
 Version 1.0 has no restore: a deleted note comes back only when changed text is saved to it, and backups are read through the export.
 
