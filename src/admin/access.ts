@@ -26,24 +26,33 @@ async function keysFor(domain: string, kid: string): Promise<HonoJsonWebKey[]> {
   return keys;
 }
 
+/** Says in the log why a request was refused: a name only, never the token or a setting. */
+function refused(reason: string): false {
+  console.log(JSON.stringify({ access: "refused", reason }));
+  return false;
+}
+
 /** Whether this request came through Access. */
 export async function passedAccess(env: object, request: Request): Promise<boolean> {
   const { ACCESS_TEAM_DOMAIN, ACCESS_AUD } = env as { ACCESS_TEAM_DOMAIN?: string; ACCESS_AUD?: string };
-  if (!ACCESS_TEAM_DOMAIN || !ACCESS_AUD) return LOCAL.has(new URL(request.url).hostname);
+  if (!ACCESS_TEAM_DOMAIN || !ACCESS_AUD) {
+    return LOCAL.has(new URL(request.url).hostname) || refused("settings missing");
+  }
   const token = request.headers.get(HEADER);
-  if (!token) return false;
+  if (!token) return refused("no token");
   const domain = ACCESS_TEAM_DOMAIN.trim().replace(/\/+$/, "");
   try {
     const { kid } = decodeHeader(token) as { kid?: string };
-    if (!kid) return false;
+    if (!kid) return refused("no key id");
     const payload = await verifyWithJwks(token, {
       keys: await keysFor(domain, kid),
       allowedAlgorithms: ["RS256"],
       verification: { iss: domain, aud: ACCESS_AUD.trim() },
     });
     // The verifier checks an expiry only when there is one.
-    return typeof payload.exp === "number";
-  } catch {
-    return false;
+    return typeof payload.exp === "number" || refused("no expiry");
+  } catch (error) {
+    // The verifier's errors are named for what is wrong: JwtTokenIssuer, JwtTokenAudience and so on.
+    return refused(error instanceof Error ? error.name : "unknown");
   }
 }

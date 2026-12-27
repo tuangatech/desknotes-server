@@ -135,6 +135,7 @@ npm run invite -- --url https://<your address> you@example.com
 
 ## Documents
 
+- [Developer guide](docs/DEVELOPER.md): environments, tools and the commands to run, test and deploy.
 - [Server spec](docs/01-server-specs.md): what the server does: accounts, limits, API, saving rules, pages and open questions.
 - [Design](docs/02-design.md): how it is built: architecture, data model, local development, deployment, operations and tests.
 - [Implementation plan](docs/03-implementation-plan.md): the phases and steps, and what is done.
