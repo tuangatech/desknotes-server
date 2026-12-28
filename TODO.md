@@ -31,7 +31,7 @@ Times are US Eastern.
 - [x] 2026-12-27 10:55: the admin pages show rows under an older note key and the days the ping ceiling was reached (PR 11, branch `feat/admin-visibility`; items 6 and 9).
 - [x] 2026-12-27 11:12: the ping Worker and DeskNotes deployed to staging with PRs 10 and 11.
 - [x] 2026-12-27 11:12: the ping Worker deployed to production with PR 11.
-- [x] 2026-12-27 20:48: production set up and DeskNotes deployed to it (database, migrations, secrets, Cloudflare Access on `/admin`; item 1). Signed-out checks pass; the signed-in pages are not checked yet.
+- [x] 2026-12-27 20:48: production set up and DeskNotes deployed to it (database, migrations, secrets, Cloudflare Access on `/admin`; item 1). Signed-out checks pass; the owner signed in and the admin dashboard opens.
 
 ## P0
 
