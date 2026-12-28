@@ -109,6 +109,16 @@ npm run invite -- --url https://<your address> you@example.com
 | Watching it | `/admin` shows the database size, accounts and the last daily job; `wrangler tail` shows the Worker's request line (route, status, time, account id, no location). Put a free uptime check on `/health` |
 | Before going public or releasing | `npm run check-history` looks through every commit for ids and secrets. The checklist of [design 8.8](docs/02-design.md#88-checked-before-version-10) |
 
+### Weekly backup
+
+Run it once a week, by hand: nothing schedules it.
+
+```powershell
+npm run export-backup
+```
+
+The steps to check a copy with the note key are in the [developer guide](docs/DEVELOPER.md#weekly-backup).
+
 ## Commands
 
 | Command | What it does |
