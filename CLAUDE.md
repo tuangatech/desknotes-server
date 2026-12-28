@@ -37,7 +37,7 @@
 - For non-trivial tasks: discuss impact, plan the affected code, update the docs, then implement.
 - Push back with evidence when appropriate.
 - Never call a task done without proof. Say what was not tested.
-- Run `npm run typecheck` and `npm test` before every commit, and add a test for each new case, above all for auth, limits, saving and account isolation.
+- Run `npm run typecheck` and `npm test` before every commit, and add a test for each new case, above all for auth, limits, saving and account isolation. A commit that changes only Markdown files needs neither run.
 - Commit, push, merge and deploy only when asked. Deploy to staging first; production needs its own yes. Secrets are set by the owner.
 - Exception: after merging a PR or deploying, update `TODO.md` (done, with date and time), commit and push.
 - The Mac cannot open PRs: when asked, the Windows session opens, reviews and merges its branches.

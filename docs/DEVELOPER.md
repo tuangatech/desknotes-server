@@ -69,7 +69,7 @@ npm run ping:dev
 
 ## Test
 
-Run the first two before every commit.
+Run the first two before every commit, unless it changes only Markdown files.
 
 ```powershell
 npm run typecheck
