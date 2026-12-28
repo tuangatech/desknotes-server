@@ -10,7 +10,7 @@ Each branch starts from `main`, so the pull requests do not depend on one anothe
 
 | # | Branch | Items | Notes |
 |---|---|---|---|
-| 6 | `release/access-and-domain` | items 1 (Access on production) and 10 (HSTS `includeSubDomains`), and `workers_dev` off | Blocked on the owner: the domain. |
+| 6 | `release/access-and-domain` | item 10 (HSTS `includeSubDomains`), and `workers_dev` off | Blocked on the owner: the domain. |
 | later | with the app repository | item 8 (shared reminder-syntax cases) | Needs the desktop repository. |
 
 ## Done
@@ -31,10 +31,10 @@ Times are US Eastern.
 - [x] 2026-12-27 10:55: the admin pages show rows under an older note key and the days the ping ceiling was reached (PR 11, branch `feat/admin-visibility`; items 6 and 9).
 - [x] 2026-12-27 11:12: the ping Worker and DeskNotes deployed to staging with PRs 10 and 11.
 - [x] 2026-12-27 11:12: the ping Worker deployed to production with PR 11.
+- [x] 2026-12-27 20:48: production set up and DeskNotes deployed to it (database, migrations, secrets, Cloudflare Access on `/admin`; item 1). Signed-out checks pass; the signed-in pages are not checked yet.
 
 ## P0
 
-1. **Owner: Cloudflare Access on production**, when it is set up: an application for `/admin` and `/admin/*`, and the secrets `ACCESS_TEAM_DOMAIN` and `ACCESS_AUD` (`docs/DEVELOPER.md`).
 2. **Owner: go to Workers Paid at launch (about 5 dollars a month)**, or accept that a busy day returns `503` to everyone. The free limits are shared by DeskNotes and the ping: 100 000 requests and 100 000 rows written a day, 10 ms of CPU a request.
 
 ## P1
