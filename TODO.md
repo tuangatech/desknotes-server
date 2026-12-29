@@ -32,7 +32,8 @@ Times are US Eastern.
 - [x] 2026-12-27 11:12: the ping Worker and DeskNotes deployed to staging with PRs 10 and 11.
 - [x] 2026-12-27 11:12: the ping Worker deployed to production with PR 11.
 - [x] 2026-12-27 20:48: production set up and DeskNotes deployed to it (database, migrations, secrets, Cloudflare Access on `/admin`; item 1). Signed-out checks pass; the owner signed in and the admin dashboard opens.
-- [x] 2026-12-29 15:28: Desktop Kit (the new name) and the API schemas deployed to staging (`4001c63`, no new migration). Signed-out checks pass. Not yet on production.
+- [x] 2026-12-29 15:28: Desktop Kit (the new name) and the API schemas deployed to staging (`4001c63`, no new migration). Signed-out checks pass.
+- [x] 2026-12-29 16:20: the same deployed to production (no new migration). Signed-out checks pass.
 
 ## P0
 
