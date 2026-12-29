@@ -83,7 +83,7 @@ function topNav(nav: Nav, current: string | undefined): Html | "" {
   const home = nav === "public" || nav === "brand" ? "/" : nav === "admin" ? "/admin" : "/notes";
   return html`<nav class="top">
 <a class="brand" href="${home}"><img src="/favicon.svg" alt="" width="28" height="28">
-<span>DeskNotes${nav === "admin" ? html` <em class="badge">Admin</em>` : html`<span class="long"> Community</span>`}</span></a>
+<span>Desktop Kit${nav === "admin" ? html` <em class="badge">Admin</em>` : ""}</span></a>
 ${LINKS[nav].map(
     ([label, href]) =>
       html`<a class="${href === "/signin" ? "button primary" : "link"}" href="${href}"${
@@ -119,7 +119,7 @@ export async function page(c: Context<AppEnv>, title: string, body: Html, option
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
-<title>${title} · DeskNotes</title>
+<title>${title} · Desktop Kit</title>
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="manifest" href="/manifest.webmanifest">

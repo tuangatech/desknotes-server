@@ -2,7 +2,7 @@
 
 ## Overview
 
-**DeskNotes Community server:** a free, invite-only, multi-user service for short plain-text notes, with web pages and an API for the desktop app. TypeScript and Hono on Cloudflare Workers, D1, on the free plan. `ping/` is a second Worker with its own database, the daily usage count.
+**Desktop Kit server:** a free, invite-only, multi-user service for short plain-text notes, with web pages and an API for the desktop app. TypeScript and Hono on Cloudflare Workers, D1, on the free plan. `ping/` is a second Worker with its own database, the daily usage count.
 
 | Read | For |
 |---|---|

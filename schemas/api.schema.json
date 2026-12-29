@@ -1,0 +1,168 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:desktop-kit:api:v1",
+  "title": "The contract between the server and the desktop app: /api/v1 (spec 6)",
+  "$comment": "scripts/contract.mjs checks the server against this file; the app's tests check their fixtures against a copy of it. Replies allow no other fields, so that the server cannot grow one unrecorded. A running app must ignore fields it does not know.",
+  "$defs": {
+    "uid": { "type": "string", "pattern": "^[a-z0-9-]{1,36}$" },
+    "kind": { "enum": ["note", "focus", "reminder"] },
+    "color": { "type": "string", "pattern": "^[a-z]{1,20}$" },
+    "version": { "type": "integer", "minimum": 1 },
+    "time": {
+      "$comment": "UTC, no zone written.",
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}$"
+    },
+    "device": { "type": ["string", "null"], "pattern": "^[A-Za-z0-9 ._-]{1,32}$" },
+
+    "focusSettings": {
+      "$comment": "The reply to PUT /api/v1/focus, and the focus of the list.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["minutes", "chars"],
+      "properties": { "minutes": { "enum": [10, 15, 20, 30] }, "chars": { "enum": [30, 40, 50] } }
+    },
+
+    "listReply": {
+      "$comment": "GET /api/v1/notes, 200.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["account", "client", "focus", "notes"],
+      "properties": {
+        "account": { "type": "string", "minLength": 1 },
+        "client": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["max_notes", "max_note_chars", "latest_app", "min_app", "notice"],
+          "properties": {
+            "max_notes": { "type": "integer", "minimum": 1 },
+            "max_note_chars": { "type": "integer", "minimum": 1 },
+            "latest_app": { "type": ["string", "null"] },
+            "min_app": { "type": ["string", "null"] },
+            "notice": { "type": "string" }
+          }
+        },
+        "focus": { "$ref": "#/$defs/focusSettings" },
+        "notes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["uid", "title", "version", "updated_at", "device", "color", "kind"],
+            "properties": {
+              "uid": { "$ref": "#/$defs/uid" },
+              "title": { "type": "string" },
+              "version": { "$ref": "#/$defs/version" },
+              "updated_at": { "$ref": "#/$defs/time" },
+              "device": { "$ref": "#/$defs/device" },
+              "color": { "anyOf": [{ "$ref": "#/$defs/color" }, { "type": "null" }] },
+              "kind": { "$ref": "#/$defs/kind" }
+            }
+          }
+        }
+      }
+    },
+
+    "noteReply": {
+      "$comment": "GET /api/v1/notes/{uid}, 200.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["content", "version", "updated_at", "device", "kind"],
+      "properties": {
+        "content": { "type": "string" },
+        "version": { "$ref": "#/$defs/version" },
+        "updated_at": { "$ref": "#/$defs/time" },
+        "device": { "$ref": "#/$defs/device" },
+        "kind": { "$ref": "#/$defs/kind" }
+      }
+    },
+
+    "saveRequest": {
+      "$comment": "PUT /api/v1/notes/{uid}.",
+      "type": "object",
+      "required": ["content", "base_version"],
+      "properties": {
+        "content": { "type": "string" },
+        "base_version": { "type": "integer", "minimum": 0 },
+        "device": { "type": "string" },
+        "kind": { "$ref": "#/$defs/kind" }
+      }
+    },
+    "saveReply": {
+      "$comment": "Version 0 and a null time: blank text for a note that was never stored.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version", "updated_at", "conflict", "backup_id"],
+      "properties": {
+        "version": { "type": "integer", "minimum": 0 },
+        "updated_at": { "anyOf": [{ "$ref": "#/$defs/time" }, { "type": "null" }] },
+        "conflict": { "type": "boolean" },
+        "backup_id": { "type": ["integer", "null"] }
+      }
+    },
+
+    "colorRequest": {
+      "$comment": "PATCH /api/v1/notes/{uid}.",
+      "type": "object",
+      "required": ["color"],
+      "properties": { "color": { "$ref": "#/$defs/color" } }
+    },
+    "colorReply": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["color"],
+      "properties": { "color": { "$ref": "#/$defs/color" } }
+    },
+
+    "deleteReply": {
+      "$comment": "DELETE /api/v1/notes/{uid}, 200.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["deleted"],
+      "properties": { "deleted": { "const": true } }
+    },
+
+    "focusRequest": {
+      "$comment": "PUT /api/v1/focus.",
+      "type": "object",
+      "required": ["minutes", "chars"],
+      "properties": { "minutes": { "enum": [10, 15, 20, 30] }, "chars": { "enum": [30, 40, 50] } }
+    },
+
+    "errorReply": {
+      "$comment": "Every refusal and failure, with any status of 400 or more. The app decides by the status, and reads the text only where the spec says so (6.3).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["error"],
+      "properties": {
+        "error": {
+          "enum": [
+            "account storage full",
+            "content type must be application/json",
+            "daily limit reached",
+            "invalid base_version",
+            "invalid body",
+            "invalid color",
+            "invalid content",
+            "invalid focus settings",
+            "invalid kind",
+            "invalid uid",
+            "method not allowed",
+            "no such note",
+            "not found",
+            "note deleted",
+            "note limit reached",
+            "note too long",
+            "request too large",
+            "server error",
+            "the main note cannot be deleted",
+            "too many deleted notes",
+            "too many requests",
+            "unauthorized",
+            "wrong origin"
+          ]
+        }
+      }
+    }
+  }
+}

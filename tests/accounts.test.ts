@@ -273,7 +273,7 @@ describe("computer tokens", () => {
 
   it("show their system, version and last use", async () => {
     const user = await newAccount();
-    await user.list({ headers: { "User-Agent": "DeskNotesCommunity/1.4.0 (mac)" } });
+    await user.list({ headers: { "User-Agent": "DesktopKit/1.4.0 (mac)" } });
     const page = await (await user.web("GET", "/account")).text();
     expect(page).toContain("Mac · app 1.4.0 · last used <time datetime=");
   });

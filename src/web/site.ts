@@ -98,7 +98,7 @@ const INSTALLERS = {
     html`Press <b>Run anyway</b>.`,
   ]),
   mac: system("Mac", "macOS · disk image (.dmg)", [
-    html`Drag DeskNotes to Applications and open it once. macOS refuses.`,
+    html`Drag Desktop Kit to Applications and open it once. macOS refuses.`,
     html`Open <b>System Settings → Privacy &amp; Security</b>.`,
     html`Press <b>Open Anyway</b>.`,
   ]),
@@ -124,14 +124,14 @@ sitePages.get("/download", openToAll, async (c) => {
   const own = systemOf(c.req.query("os"), c.req.header("User-Agent") ?? "");
   const body = latest_app
     ? html`<section class="wrap">
-<h1>Download DeskNotes</h1>
+<h1>Download Desktop Kit</h1>
 <p class="soft">Version ${latest_app} · <a href="${RELEASES}/latest">What is new</a> · <a href="${RELEASES}">All versions on GitHub</a></p>
 ${installers(own)}
 <h2>Then connect it</h2>
 <ol class="grid two">${connectSteps.map(([title, text], at) => step(at + 1, title, text))}</ol>
 </section>`
     : html`<section class="wrap narrow">
-<h1>Download DeskNotes</h1>
+<h1>Download Desktop Kit</h1>
 <div class="tile paper-blue"><h3>The apps are not out yet</h3><p>The Windows and Mac apps are coming. Until then, your notes work right here in the browser.</p></div>
 <a class="button primary big wide" href="/notes">Open my notes</a>
 <p class="soft">On an iPhone there is nothing to install: add the web page to your home screen.</p>
@@ -283,7 +283,7 @@ sitePages.get("/terms", openToAll, async (c) => {
     "Terms",
     "/terms",
     legal("Terms", [
-      ["The service", html`<p>DeskNotes Community is free, by invitation, and run by one person. You may use it and its app for anything lawful, at work too.</p>`],
+      ["The service", html`<p>Desktop Kit is free, by invitation, and run by one person. You may use it and its app for anything lawful, at work too.</p>`],
       [
         "No guarantee",
         html`<p>It is offered as it is, on a best-effort basis. It can be slow, stop for a time, lose data or end. Keep your own copy of anything that matters: <b>Download my data</b> gives you all of it. There is one copy of the database, with a short restore history.</p>`,

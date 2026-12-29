@@ -13,7 +13,7 @@ How to run, test and deploy this repository. What the server does is in the [spe
 
 Addresses are `https://<worker>.<subdomain>.workers.dev`. There is no domain yet.
 
-- Both DeskNotes environments also read `usage-ping` (binding `PING_DB`) for `/admin/usage`. The real counts are on both.
+- Both Desktop Kit environments also read `usage-ping` (binding `PING_DB`) for `/admin/usage`. The real counts are on both.
 - The free plan's daily limits are shared by all Workers in the account.
 - `/admin` on a deployed Worker is behind Cloudflare Access (Zero Trust, paths `admin` and `admin/*`), and the Worker checks Access's token.
 
@@ -130,7 +130,7 @@ npx wrangler d1 list
 
 Secrets stay in Cloudflare and are not set again.
 
-### DeskNotes, staging
+### Desktop Kit, staging
 
 ```powershell
 npx wrangler d1 migrations apply DB --remote --env staging -c wrangler.local.jsonc
@@ -142,7 +142,7 @@ npx wrangler deploy --env staging -c wrangler.local.jsonc
 
 For production, leave out `--env staging` and pass `--env=""`.
 
-### DeskNotes, first set-up of production
+### Desktop Kit, first set-up of production
 
 Once, by the owner. Background: [design section 11](02-design.md#11-deployment). Sign in first (above). The server's address is stored by users' apps, so a domain is best in place before they connect.
 
@@ -294,6 +294,6 @@ npx wrangler deployments list --env staging -c wrangler.local.jsonc
 
 **`/admin` says `{"error":"not found"}`** after the Access login. The Worker gives the same reply for each of these:
 
-1. You are not signed in to DeskNotes in this browser. Sign in at `/signin` first.
+1. You are not signed in to Desktop Kit in this browser. Sign in at `/signin` first.
 2. That account's email is not in `ADMIN_EMAILS`. The account page shows **Admin pages** when it is.
 3. `ACCESS_TEAM_DOMAIN` or `ACCESS_AUD` is missing or wrong. `wrangler tail` shows a line `"access":"refused"` with the reason.

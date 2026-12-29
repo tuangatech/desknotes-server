@@ -4,7 +4,7 @@
 import type { Computer, Location } from "../db/accounts";
 
 const CLIENT_ID = /^[a-z0-9-]{1,36}$/;
-const APP = /^DeskNotesCommunity\/([0-9A-Za-z.+-]{1,32})(?: \((windows|mac)[^)]*\))?/i;
+const APP = /^DesktopKit\/([0-9A-Za-z.+-]{1,32})(?: \((windows|mac)[^)]*\))?/i;
 
 /** The X-Client header, or null when it is missing or malformed: never refused (spec 6.1). */
 export function clientId(header: string | undefined): string | null {

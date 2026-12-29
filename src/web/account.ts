@@ -235,7 +235,7 @@ accountPages.post("/tokens", signedIn("active"), async (c) => {
     "Your token",
     html`<section class="narrow card">
 <h1>Your token for “${name}”</h1>
-<p>Paste it into DeskNotes on <strong>${name}</strong>. It is shown this once.</p>
+<p>Paste it into Desktop Kit on <strong>${name}</strong>. It is shown this once.</p>
 <p class="secret"><code id="secret">${token}</code></p>
 <button type="button" class="primary wide" data-copy="secret" hidden>Copy token</button>
 <a class="button wide" href="/account">Back to your account</a>

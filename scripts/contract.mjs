@@ -1,5 +1,6 @@
 // scripts/contract.mjs
-// Makes the desktop app's calls against a running server and checks the replies (design 13).
+// Makes the desktop app's calls against a running server and checks the replies (design 13). Every
+// reply, and every request the server accepts, is also held against schemas/api.schema.json.
 //
 //   npm run contract                                    a local server, with a throw-away account of its own
 //   npm run contract -- --url https://<address> --token dn_…
@@ -9,8 +10,10 @@
 
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import Ajv2020 from "ajv/dist/2020.js";
 
 const { values } = parseArgs({ options: { url: { type: "string" }, token: { type: "string" } } });
 const url = (values.url ?? "http://127.0.0.1:8099").replace(/\/+$/, "");
@@ -61,6 +64,34 @@ function check(name, ok, detail = "") {
   if (!ok) failures++;
 }
 
+const schema = JSON.parse(readFileSync(new URL("../schemas/api.schema.json", import.meta.url), "utf8"));
+const ajv = new Ajv2020({ allowUnionTypes: true });
+ajv.addSchema(schema);
+
+/** The names of the request and reply schemas of a call. */
+function shapes(method, path, base) {
+  if (base === "/api/v1/focus") return ["focusRequest", "focusSettings"];
+  if (path === "") return [null, "listReply"];
+  const byMethod = {
+    GET: [null, "noteReply"],
+    PUT: ["saveRequest", "saveReply"],
+    PATCH: ["colorRequest", "colorReply"],
+    DELETE: [null, "deleteReply"],
+  };
+  return byMethod[method];
+}
+
+let shapeFailures = 0;
+const shapesSeen = new Set();
+
+/** Says nothing when the value fits; a misfit is a failed check. */
+function fits(name, value, where) {
+  shapesSeen.add(name);
+  if (ajv.validate(`${schema.$id}#/$defs/${name}`, value)) return;
+  shapeFailures++;
+  check(`${where} fits ${name}`, false, `${ajv.errorsText()} in ${JSON.stringify(value)?.slice(0, 200)}`);
+}
+
 const client = `contract-${randomBytes(4).toString("hex")}`;
 let token;
 
@@ -70,7 +101,7 @@ async function call(method, path, { json, headers, base = "/api/v1/notes" } = {}
     method,
     headers: {
       Authorization: `Bearer ${token}`,
-      "User-Agent": "DeskNotesCommunity/0.0.0 (windows)",
+      "User-Agent": "DesktopKit/0.0.0 (windows)",
       "X-Client": client,
       ...(json === undefined ? {} : { "Content-Type": "application/json" }),
       ...headers,
@@ -83,6 +114,12 @@ async function call(method, path, { json, headers, base = "/api/v1/notes" } = {}
     body = JSON.parse(text);
   } catch {
     // A 304 has none, and an error page is not JSON.
+  }
+  if (reply.status !== 304) {
+    const [request, success] = shapes(method, path, base);
+    const where = `${method} ${base}${path} ${reply.status}`;
+    fits(reply.status === 200 ? success : "errorReply", body, where);
+    if (reply.status === 200 && request) fits(request, json, where);
   }
   return { status: reply.status, headers: reply.headers, body };
 }
@@ -177,6 +214,12 @@ async function checks() {
   } else {
     console.log("skip the daily write limit: it needs the database");
   }
+
+  const unseen = Object.keys(schema.$defs).filter(
+    (name) => /(Request|Reply|Settings)$/.test(name) && !shapesSeen.has(name),
+  );
+  check("every request and reply schema was used", unseen.length === 0, unseen.join(", "));
+  check("every message fits its schema", shapeFailures === 0, `${shapeFailures} did not`);
 
   // Last: the account stays limited for a minute.
   let limited = null;

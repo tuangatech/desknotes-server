@@ -197,7 +197,7 @@ describe("the record of use", () => {
     env.DB.prepare("SELECT last_seen_at, country, region, city FROM accounts WHERE id = ?1").bind(id).first();
   const token = (id: string) =>
     env.DB.prepare("SELECT app_version, system, last_used_at FROM tokens WHERE account_id = ?1").bind(id).first();
-  const headers = { "User-Agent": "DeskNotesCommunity/1.4.0 (windows)", "CF-Connecting-IP": "203.0.113.9" };
+  const headers = { "User-Agent": "DesktopKit/1.4.0 (windows)", "CF-Connecting-IP": "203.0.113.9" };
   const hanoi = { country: "VN", region: "Hanoi", city: "Hanoi" };
 
   it("has the app's version and system, and where the request came from", async () => {

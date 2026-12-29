@@ -1,4 +1,4 @@
-# DeskNotes Community: server
+# Desktop Kit: server
 
 A free, invite-only note service that keeps a few small plain-text notes in step between a Windows or Mac app and a web page, including on a phone. It is built to run on Cloudflare's free plan.
 
@@ -136,7 +136,7 @@ The steps to check a copy with the note key are in the [developer guide](docs/DE
 
 ## Usage ping
 
-[`ping/`](ping/README.md) is a second, separate Worker with its own database: the daily count of the 2ndDesktop app. It shares the tools and tests here. DeskNotes reads its totals for one admin page, `/admin/usage`, and shares nothing else with it.
+[`ping/`](ping/README.md) is a second, separate Worker with its own database: the daily count of the 2ndDesktop app. It shares the tools and tests here. Desktop Kit reads its totals for one admin page, `/admin/usage`, and shares nothing else with it.
 
 ## Repositories
 

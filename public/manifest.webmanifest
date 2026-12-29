@@ -1,6 +1,6 @@
 {
-  "name": "DeskNotes Community",
-  "short_name": "DeskNotes",
+  "name": "Desktop Kit",
+  "short_name": "Desktop Kit",
   "start_url": "/notes",
   "display": "standalone",
   "background_color": "#d8efff",

@@ -223,7 +223,7 @@ describe("ping/wrangler.jsonc", () => {
     expect(config.name).toBe("usage-ping");
     expect(config.d1_databases[0]).toMatchObject({ database_name: "usage-ping", database_id: "local-ping" });
     expect(staging.d1_databases[0]).toMatchObject({ database_name: "usage-ping-staging", database_id: "local-ping-staging" });
-    // DeskNotes uses 1001 and 1002: a shared number would share the count.
+    // Desktop Kit uses 1001 and 1002: a shared number would share the count.
     expect([config.ratelimits[0].namespace_id, staging.ratelimits[0].namespace_id]).toEqual(["2001", "2002"]);
     expect(config.observability.logs.invocation_logs).toBe(false);
     expect(config.preview_urls).toBe(false);

@@ -43,7 +43,7 @@ export function readPing(text: string): Ping | null {
 /**
  * Pings taken in one UTC day. A ping writes at most 4 rows (5 for a version new that day) and the daily job
  * deletes its id, so this is about 50 000 of the 100 000 rows written a day that the free plan gives the
- * whole account, DeskNotes included. Real use is one ping a day for each installation. Past it a ping is
+ * whole account, Desktop Kit included. Real use is one ping a day for each installation. Past it a ping is
  * answered as before and writes nothing.
  */
 export const MAX_PINGS_DAY = 10_000;

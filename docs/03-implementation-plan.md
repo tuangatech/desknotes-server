@@ -1,4 +1,4 @@
-# DeskNotes Server: Implementation plan
+# Desktop Kit Server: Implementation plan
 
 **Status:** phases A to C done and on staging; S5 done except the uptime check (S5.6), S6 next · **Owner:** Tuan · **Last updated:** 2026-12-27
 
@@ -16,7 +16,7 @@ Version 1.0 is the server and its web pages. The app, in [tuangatech/desknotes](
 | B. Server core | S1, S2 | Notes sync through the API; invited users get tokens | Done, on staging |
 | C. Web | S3, S4 | Notes in the browser and on the phone; admin pages | Done, on staging |
 | D. Release | S5, S6 | Version 1.0 | In progress: S5 done except S5.6, S6 next |
-| E. The app | after 1.0 | DeskNotes Community, in its own repository | Not started |
+| E. The app | after 1.0 | Desktop Kit, in its own repository | Not started |
 
 ## 2. Phase A: ready to code
 
@@ -269,7 +269,7 @@ Done when: staging has been restored, the replies to a used-up quota are written
 **S6: version 1.0**
 
 - [x] **You:** read and approve the privacy and terms pages; give the contact address. Link both from the invitation page. The privacy page then says: the deletion figure of S5.3 (4 weeks), no host named, no city, nothing about the law. Approved 2026-12-25; the address is set on `/admin/settings` of each deployment, not kept in the repository.
-- [ ] **You:** buy the domain ([design 11.2](02-design.md#112-cloudflare-account-and-domain)).
+- [ ] **You:** buy the domain ([design 11.2](02-design.md#112-cloudflare-account-and-domain)). Put off on 2026-12-29 until there are enough users: the app starts on the `workers.dev` address ([spec 20](01-server-specs.md#20-open-questions)).
 - [ ] Domain attached; production set up as in [design 11.3](02-design.md#113-first-set-up); check that the rate limiting rule stops requests before the Worker.
 - [ ] `Strict-Transport-Security` gets `includeSubDomains`, as the domain is new and used for nothing else ([design 8.3](02-design.md#83-keeping-people-out-of-the-server)). Not `preload`.
 - [ ] **Cloudflare Access in front of `/admin`** ([design 8.6](02-design.md#86-what-the-owner-can-see)): free up to 50 users, a second factor with no code. The `ADMIN_EMAILS` check stays as a second layer, and the Worker also checks the Access token header so that a policy left off fails closed. The Worker's check is built (`src/admin/access.ts`, `tests/access.test.ts`). The free plan asks for payment details and charges nothing. Working on staging since 2026-12-26. **Left:** the application, secrets and check on the production domain.
@@ -283,7 +283,7 @@ Done when: the server checklist of [spec 18.4](01-server-specs.md#184-checklists
 
 After 1.0, in [tuangatech/desknotes](https://github.com/tuangatech/desknotes) (public, [spec 18.3](01-server-specs.md#183-the-app-repository)): built to spec sections [2](01-server-specs.md#2-the-app), [6](01-server-specs.md#6-api) and [8](01-server-specs.md#8-what-clients-rely-on), and checked against the app checklist of [spec 18.4](01-server-specs.md#184-checklists). Then invite the first few users.
 
-Before starting, the contract between server and app becomes machine-readable: JSON Schemas for every request and reply, kept in this repository and copied to the app's, with `scripts/contract.mjs` checking the server's replies against them and the app's tests checking their fixtures against the same files. The app does its HTTP in Rust, so schemas serve it where TypeScript types would not. The server repository is private from 1.0, so the copy is the app's only source.
+Before starting, the contract between server and app becomes machine-readable (done 2026-12-29, `schemas/api.schema.json`): JSON Schemas for every request and reply, kept in this repository and copied to the app's, with `scripts/contract.mjs` checking the server's replies against them and the app's tests checking their fixtures against the same files. The app does its HTTP in Rust, so schemas serve it where TypeScript types would not. The server repository is private from 1.0, so the copy is the app's only source.
 
 ## 7. Decisions after the review of 2026-12-15
 
@@ -291,7 +291,7 @@ A review of the design and code made 13 points. Where each went:
 
 | Point | Decision |
 |---|---|
-| Workers Paid at launch | **No.** With no users there is nothing to pay for. The switch is made in the dashboard and needs no code, so waiting loses nothing. Move when the figures of [design 9](02-design.md#9-capacity-and-cost) say so, and plan the privacy page change first ([design 9.2](02-design.md#92-the-paid-plan)). The risk that anyone can use up the daily quota stays accepted ([spec 11](01-server-specs.md#11-security-and-privacy)) |
+| Workers Paid at launch | **No.** Free plan until there are more than 30 daily users (owner, 2026-12-29). The switch is made in the dashboard and needs no code, so waiting loses nothing. Move when the figures of [design 9](02-design.md#9-capacity-and-cost) say so, and plan the privacy page change first ([design 9.2](02-design.md#92-the-paid-plan)). The risk that anyone can use up the daily quota stays accepted ([spec 11](01-server-specs.md#11-security-and-privacy)) |
 | The daily job | Yes: S5.1, before any other user |
 | A copy outside Cloudflare | Yes, on the owner's laptop, the last 2 copies: S5.3 |
 | How long a deleted account stays | The user's delete waits 7 days, so they can change their mind; an admin's delete is removed at the next run, as nobody can cancel it. The delete screen says only the date. With 2 copies kept, every copy is gone within 4 weeks, and the privacy page says so |

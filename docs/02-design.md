@@ -1,4 +1,4 @@
-# DeskNotes Server: Design
+# Desktop Kit Server: Design
 
 **Status:** draft; steps S1 to S5 are built (S5.6 open) and on staging, with the reminder kind and the fixed Focus and Reminders notes; the usage ping is also in production, the server is not · **Owner:** Tuan · **Last updated:** 2026-12-27
 
@@ -111,7 +111,7 @@ desknotes-server/
 ├── client/           the browser code of the pages, bundled into public/app/
 ├── public/           styles, list.js, focus.js, invite.js, icons, manifest, _headers
 ├── scripts/          build, invite, seed, contract
-├── ping/             a separate Worker and database, not part of DeskNotes (ping/README.md)
+├── ping/             a separate Worker and database, not part of Desktop Kit (ping/README.md)
 ├── tests/
 └── docs/
 ```
@@ -686,7 +686,7 @@ The server has **its own account, `DeskNotes-Server`**, under the same login as 
 | Building and testing (phases A to C) | `127.0.0.1`, then the free `workers.dev` address | The account has a `workers.dev` subdomain since step S0: a deploy run without a terminal registers one unasked. It can be changed in the dashboard |
 | Before version 1.0 (step S6), and before anyone's app points at the server | Your own domain | Buy it and attach it |
 
-The domain must come first because the app stores the server address: moving later breaks every user's setup (spec section 15).
+A domain was to come first, because the app stores the server address: moving later means every user sets it up again (spec section 15). The owner accepted that on 2026-12-29 and starts on `workers.dev` (spec section 20).
 
 **Buying it.** In the dashboard, with `DeskNotes-Server` selected, open **Register domains**, search, and buy. It needs a verified email address and a payment method, and a `.com` costs about $10 a year. Buying it there puts it on Cloudflare's nameservers, ready for the Worker. Leave auto-renew on: a lapsed domain can be bought by someone else, who would then receive the app's tokens.
 

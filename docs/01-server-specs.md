@@ -1,8 +1,8 @@
-# DeskNotes Server: Spec
+# Desktop Kit Server: Spec
 
 **Status:** draft; steps S1 to S5 built (S5.6, the uptime check, open), with the reminder kind and the fixed Focus and Reminders notes; on staging, not in production · **Owner:** Tuan · **Last updated:** 2026-12-27
 
-This is the server for **DeskNotes Community**, a free, multi-user note service run by the author on Cloudflare. It has two repositories: this one for the server, private from version 1.0, and a public one for the desktop app (section 18).
+This is the server for **Desktop Kit**, a free, multi-user note service run by the author on Cloudflare. It has two repositories: this one for the server, private from version 1.0, and a public one for the desktop app (section 18).
 
 This spec says what the server does. How it is built (architecture, data model, deployment, tests) is in the [design](02-design.md), and the order of work in the [implementation plan](03-implementation-plan.md).
 
@@ -12,7 +12,7 @@ Choices marked **(proposed)** are open to change. All limits and default numbers
 
 ## 1. Overview
 
-DeskNotes Community keeps small notes on your screen. People are invited, install the desktop app on Windows or Mac, and read and edit the same notes on a web page, on a computer or an iPhone.
+Desktop Kit keeps small notes on your screen. People are invited, install the desktop app on Windows or Mac, and read and edit the same notes on a web page, on a computer or an iPhone.
 
 | Part | What it does |
 |---|---|
@@ -76,9 +76,9 @@ Nothing typed under one account may be sent with another's credential.
 
 | | |
 |---|---|
-| Product name (installer, tray, window titles) | DeskNotes Community |
-| Identifier, which also names the data folder | `com.tuangatech.desknotes-community` **(proposed)** |
-| Keychain service and user | `desk-notes-community`, `connection` **(proposed)** |
+| Product name (installer, tray, window titles) | Desktop Kit |
+| Identifier, which also names the data folder | `com.tuangatech.desktop-kit` **(proposed)** |
+| Keychain service and user | `desktop-kit`, `connection` **(proposed)** |
 
 ## 3. Architecture
 
@@ -179,6 +179,8 @@ The schema is in the [design, section 5](02-design.md#5-data-model). These rules
 
 ### 6.2 Calls
 
+The shape of every request and reply is in [`schemas/api.schema.json`](../schemas/api.schema.json), which the contract script checks the server against. The app's repository holds a copy.
+
 | Call | Send | Success |
 |---|---|---|
 | `GET /api/v1/notes` | optional `If-None-Match` | `200 {account, client, focus, notes: [{uid, title, version, updated_at, device, color, kind}]}` with `ETag`, or `304` |
@@ -200,7 +202,7 @@ The schema is in the [design, section 5](02-design.md#5-data-model). These rules
 
 The `ETag` is a hash of the whole reply. Clients treat it as an opaque string. Accept a weak `W/"…"` form and a comma-separated list in `If-None-Match`.
 
-The app sends `User-Agent: DeskNotesCommunity/<version> (<system>)`; the server notes the version and system on the token.
+The app sends `User-Agent: DesktopKit/<version> (<system>)`; the server notes the version and system on the token.
 
 ### 6.3 Reading
 
@@ -575,7 +577,7 @@ Lowering a limit never cuts a note's text or deletes a note that is not deleted:
 
 ### 10.4 2ndDesktop usage
 
-Not part of DeskNotes: the daily counts of a [separate service](../ping/README.md), read here because this is where the owner already looks. The page only reads.
+Not part of Desktop Kit: the daily counts of a [separate service](../ping/README.md), read here because this is where the owner already looks. The page only reads.
 
 - **Filters:** period (7, 30 or 90 days, 12 months), scene, system, country.
 - **Figures:** active yesterday (and today so far), daily average of 7 days against the 7 before, installations this month, daily use (the average day as a share of the month's installations).
@@ -760,7 +762,7 @@ The user clicks **Sign in with browser**, signs in with Google and presses **All
 
 | # | Question | Assumed here |
 |---|---|---|
-| 1 | Which domain? Needed before release, and it becomes the app's default | To be chosen |
+| 1 | Which domain? | **Decided 2026-12-29:** the free `workers.dev` address for now. A domain is bought when there are enough users, with a new release of the app. Installed apps keep using the old address, so it must stay on until they have moved, and the app must treat the same account at the new address as the same account (2.3) |
 | 2 | Are these limits right (20 000 characters a note, 20 backups, deleted notes for 7 days)? The owner set 7 notes and 1 000 writes a day, and no limit on accounts, on 2026-12-14 | Yes |
 | 3 | Are the app's identifier and keychain names (2.4) right? | Yes |
 | 4 | A save of 100 000 characters is over the free plan's CPU limit at times ([design, section 9.1](02-design.md#91-measured-in-step-s0)). Lower the top of the `max_note_chars` range to 50 000? | Kept at 100 000; the default is 20 000 |

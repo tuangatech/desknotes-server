@@ -121,7 +121,7 @@ footer a:hover { color: var(--ink); text-decoration: underline; }
   footer { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
   footer a:last-child:nth-child(odd) { grid-column: 1 / -1; }
 }
-@media (max-width: 480px) { .brand .long { display: none; } nav.top { gap: 6px 16px; } }
+@media (max-width: 480px) { nav.top { gap: 6px 16px; } }
 @media (max-width: 380px) { .brand img { display: none; } nav.top { gap: 6px 12px; } nav.top .button { min-height: 32px; padding: 0 12px; } }
 
 /* Blocks */
@@ -243,7 +243,6 @@ ol.numbered li::before { content: counter(step); position: absolute; top: 11px; 
 [data-layout="auth"] body { background: var(--band); }
 [data-layout="auth"] nav.top { justify-content: center; padding-top: 34px; border: 0; }
 [data-layout="auth"] .brand { margin: 0; font-size: 1.05rem; }
-[data-layout="auth"] .brand .long { display: none; }
 [data-layout="auth"] .brand img { display: block; }
 [data-layout="auth"] main { padding: 8px 14px 40px; }
 [data-layout="auth"] .narrow.card { padding: 26px; }

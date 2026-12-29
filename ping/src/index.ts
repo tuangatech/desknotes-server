@@ -6,7 +6,7 @@
 import { addressGroup } from "../../src/http/address";
 import { MAX_PINGS_DAY, MAX_VERSIONS_DAY, CAP_KEPT_DAYS, readPing, type Ping } from "./ping";
 
-// Where the tests and the admin pages of DeskNotes find them: ./ping.ts, which has no Worker code.
+// Where the tests and the admin pages of Desktop Kit find them: ./ping.ts, which has no Worker code.
 export { MAX_PINGS_DAY, MAX_VERSIONS_DAY };
 
 export interface PingEnv {
